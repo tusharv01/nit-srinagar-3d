@@ -1,0 +1,220 @@
+/* Winter-evening glass UI: dark slate panels, warm amber accent (the colour of lit windows) */
+:root {
+  --bg: rgba(15, 24, 34, 0.8);
+  --bg2: rgba(255, 255, 255, 0.07);
+  --line: rgba(255, 255, 255, 0.12);
+  --text: #eef2f6;
+  --muted: #9fb0c2;
+  --accent: #ffb444;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1520; color: var(--text); }
+#app, #app canvas { position: fixed; inset: 0; display: block; }
+button, select, input { font: inherit; color: inherit; }
+button {
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 12px; cursor: pointer;
+}
+button:hover { background: rgba(255, 255, 255, 0.16); }
+button.on { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 600; }
+select { background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.panel { background: var(--bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 12px; }
+.hidden { display: none !important; }
+
+/* ---------- loader ---------- */
+#loader {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 40%, #1d3550, #0a111b); transition: opacity 0.6s;
+}
+#loader.done { opacity: 0; pointer-events: none; }
+.loader-box { text-align: center; width: min(360px, 80vw); }
+.loader-box h1 { margin: 0; font-size: 34px; }
+.loader-box h1 span { color: var(--accent); }
+.loader-box p { color: var(--muted); margin: 6px 0 22px; }
+.bar { height: 4px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+.loader-box small { display: block; margin-top: 8px; color: var(--muted); }
+
+/* ---------- top bar & chips ---------- */
+#top {
+  position: fixed; top: 12px; left: 12px; right: 12px; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+}
+#top > * { pointer-events: auto; }
+.brand { white-space: nowrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; }
+.brand span { color: var(--muted); margin-left: 8px; font-size: 13px; }
+#clock { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; text-shadow: 0 1px 4px #000c; }
+.top-right { display: flex; gap: 6px; }
+.top-right button { background: var(--bg); }
+.top-right button.on { background: var(--accent); }
+
+#chips {
+  position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 10;
+  display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: min(760px, 70vw);
+}
+#chips button { white-space: nowrap; flex: none; background: var(--bg); font-size: 12px; padding: 4px 10px; border-radius: 20px; opacity: 0.55; }
+#chips button.on { opacity: 1; color: var(--text); font-weight: 500; border-color: rgba(255, 255, 255, 0.25); background: var(--bg); }
+#chips .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
+
+/* ---------- side panels ---------- */
+.side { position: fixed; top: 100px; right: 12px; width: 280px; max-height: calc(100vh - 200px); z-index: 11; display: flex; flex-direction: column; }
+#search { margin: 10px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.3); }
+#placelist { list-style: none; margin: 0; padding: 0 6px 8px; overflow: auto; }
+#placelist li { padding: 5px 8px 5px 26px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+#placelist li:hover { background: rgba(255, 255, 255, 0.1); }
+#placelist li.grp { cursor: default; padding: 10px 8px 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c); display: flex; align-items: center; gap: 6px; }
+#placelist li.grp:hover { background: none; }
+#placelist li.grp svg { width: 14px; height: 14px; }
+#placelist li.empty { color: var(--muted); cursor: default; padding-left: 8px; }
+
+#dir { padding: 12px; gap: 8px; }
+#dir h4 { margin: 0 0 4px; }
+#dir h4 small { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+#dir label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+#dir select { width: 100%; color: var(--text); }
+#dir-swap { align-self: flex-end; padding: 2px 10px; margin: -4px 0; }
+.wide { width: 100%; }
+#dir-out { font-size: 13px; }
+#dir-out b { color: var(--accent); font-size: 16px; }
+.row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+
+/* ---------- minimap ---------- */
+#minimap {
+  position: fixed; left: 12px; top: 60px; z-index: 10; width: 170px; height: 170px; border-radius: 50%;
+  border: 2px solid var(--line); background: #26323a; box-shadow: 0 4px 16px #0007;
+}
+
+/* ---------- view buttons (compass, top view, replay, hide, full screen) ---------- */
+#tools { position: fixed; left: 12px; top: 238px; width: 170px; z-index: 10; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+#tools button { width: 31px; height: 31px; padding: 0; display: grid; place-items: center; background: var(--bg); }
+#tools button.on { background: var(--accent); }
+#tools button.live:not(.on) { color: #6fb0ff; }
+#tools svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#tools #needle { width: 22px; height: 22px; stroke: none; }
+#v-show, #v-skip { display: none; position: fixed; right: 14px; bottom: 26px; z-index: 12; background: var(--bg); }
+body.clean #v-show, body.opening #v-skip { display: block; }
+/* clean view and opening flight: everything goes except the map credit, which the OpenStreetMap licence requires */
+body.clean :is(#top, #chips, .side, #minimap, #tools, #card, #dock, #hint, #guide, #caption, #pad, .poi),
+body.opening :is(#top, #chips, .side, #minimap, #tools, #card, #dock, #hint, #pad, .poi) { display: none !important; }
+body.clean #v-show { opacity: 0.55; }
+body.clean #v-show:hover { opacity: 1; }
+
+/* ---------- info card ---------- */
+#card { position: fixed; left: 12px; bottom: 76px; width: 290px; padding: 14px; z-index: 10; }
+#card .cat { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c); }
+#card .cat svg { width: 14px; height: 14px; }
+#card h3 { margin: 4px 0 10px; font-size: 17px; }
+#card .about { margin: -4px 0 10px; font-size: 13px; line-height: 1.45; color: #d5dee7; }
+#card table { width: 100%; font-size: 13px; border-collapse: collapse; }
+#card td { padding: 3px 0; }
+#card td:first-child { color: var(--muted); }
+#card .est { color: var(--accent); font-size: 11px; }
+#card a { color: var(--accent); font-size: 12px; }
+#card .x { position: absolute; top: 8px; right: 8px; padding: 0 7px; }
+
+body.touring #card { display: none; } /* the caption already says it, and they overlap */
+#caption {
+  position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 10;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 22px; text-align: center; min-width: 280px;
+}
+#caption b { display: block; font-size: 20px; }
+#caption span { color: var(--muted); font-size: 13px; }
+#caption i { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; font-style: normal; }
+
+#hint {
+  position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); z-index: 10;
+  background: var(--bg); border-radius: 8px; padding: 6px 12px; font-size: 13px; color: var(--muted);
+  opacity: 0; transition: opacity 0.4s; pointer-events: none; white-space: nowrap;
+}
+#hint.show { opacity: 1; }
+
+/* ---------- directions while walking or riding ---------- */
+#guide { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 11; display: flex; align-items: center; gap: 14px; padding: 10px 14px; width: max-content; max-width: calc(100vw - 20px); }
+#guide svg { width: 30px; height: 30px; flex: none; fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+#guide b { display: block; font-size: 17px; }
+#guide span { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+body:has(#guide:not(.hidden)) #hint { bottom: 146px; }
+
+/* ---------- dock ---------- */
+#dock {
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+  display: flex; gap: 14px; align-items: center; padding: 8px 12px; white-space: nowrap;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; font-size: 13px;
+}
+#dock .modes { display: flex; gap: 4px; }
+#dock input[type=range] { vertical-align: middle; width: 110px; accent-color: var(--accent); }
+#dock .chk input { accent-color: var(--accent); vertical-align: middle; }
+#credit { position: fixed; left: 12px; right: 10px; bottom: 5px; display: flex; justify-content: space-between; align-items: baseline; gap: 14px; font-size: 11px; color: #ffffffd0; z-index: 12; text-shadow: 0 1px 2px #000; pointer-events: none; }
+#credit > span { pointer-events: auto; }
+#credit .author { font-size: 13px; font-weight: 700; color: #fff; }
+#credit .author a:hover { color: var(--accent); }
+#credit a { color: inherit; }
+#credit .love { color: #ff5c6c; }
+#credit details { display: inline; position: relative; }
+#credit summary { display: inline; cursor: pointer; text-decoration: underline; list-style: none; }
+#credit summary::-webkit-details-marker { display: none; }
+#credit details > div { --bg: rgba(15, 24, 34, 0.95); position: absolute; right: 0; bottom: 20px; width: 270px; padding: 10px 14px; font-size: 12px; line-height: 1.4; text-align: left; white-space: normal; text-shadow: none; }
+#credit details p { margin: 5px 0; }
+
+/* ---------- 3D markers ("lantern pins": icon disc + name, on a thin stem) ---------- */
+.poi {
+  pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 5px;
+  padding: 3px 9px 3px 3px; border-radius: 20px; white-space: nowrap; margin-bottom: 14px; position: relative;
+  background: rgba(15, 24, 34, 0.82); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+  font-size: 12px; font-weight: 600; color: #fff; box-shadow: 0 2px 8px #0006; transition: opacity 0.2s, transform 0.15s;
+}
+.poi::after {
+  content: ""; position: absolute; left: 13px; top: 100%; width: 2px; height: 14px;
+  background: linear-gradient(var(--c), transparent);
+}
+.poi i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: #12181e; flex: none; }
+.poi i svg { width: 13px; height: 13px; }
+.poi:hover, .poi.sel { transform: scale(1.08); z-index: 5; background: rgba(15, 24, 34, 0.95); }
+.poi.major { font-size: 13px; }
+.poi.major i { width: 22px; height: 22px; }
+.poi.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 2px 10px #000a; }
+.poi.compact { padding: 3px; }
+.poi.compact b { display: none; }
+.poi.compact:hover b { display: inline; padding-right: 6px; }
+
+.pin { pointer-events: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; margin-bottom: 6px; box-shadow: 0 2px 8px #0008; }
+.pin.start { background: #4fc38a; color: #082014; }
+.pin.end { background: var(--accent); color: #1a1205; }
+
+/* ---------- touch pad ---------- */
+#pad { display: none; position: fixed; right: 16px; bottom: 90px; z-index: 12; grid-template-columns: repeat(3, 52px); gap: 6px; }
+#pad button { height: 52px; font-size: 18px; background: var(--bg); border-radius: 12px; touch-action: none; user-select: none; }
+#pad [data-k="up"] { grid-column: 2; }
+#pad [data-k="left"] { grid-column: 1; }
+body.touch[data-mode="walk"] #pad, body.touch[data-mode="fly"] #pad { display: grid; }
+body:not([data-mode="fly"]) #pad .fly-only { display: none; }
+body.touch:not([data-mode="orbit"]) #chips { display: none; } /* the pad needs the room */
+
+@media (max-width: 760px) {
+  #dock { flex-wrap: wrap; justify-content: center; width: calc(100% - 20px); white-space: normal; gap: 8px; }
+  #minimap { width: 110px; height: 110px; top: 58px; }
+  #tools { left: 10px; top: 174px; width: auto; flex-direction: column; }
+  #chips { top: auto; bottom: 166px; max-width: 94vw; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding-bottom: 4px; }
+  #guide { bottom: 200px; }
+  body:has(#guide:not(.hidden)) #hint { bottom: 270px; }
+  .side { top: 58px; left: 10px; right: 10px; width: auto; max-height: 55vh; }
+  #card { bottom: 200px; left: 10px; right: 10px; width: auto; }
+  .brand span { display: none; }
+  /* map credit must stay visible on phones too (OpenStreetMap licence) */
+  #credit { left: 8px; right: 8px; bottom: 8px; gap: 8px; font-size: 8.5px; white-space: nowrap; }
+  #credit .author { font-size: 9.5px; }
+  #dock { bottom: 36px; gap: 7px 10px; padding: 8px; }
+  #dock > * { order: 2; }
+  #dock .modes, #dock #live, #dock .time { order: 0; }
+  #dock .chk { order: 1; }
+  #dock .time input { width: 150px; }
+  #dock select { width: 92px; }
+  #pad { bottom: 160px; right: 12px; }
+  body.touch:not([data-mode="orbit"]) #hint { bottom: 362px; }
+  #clock { position: fixed; top: 54px; right: 14px; font-size: 12px; }
+  .top-right button { padding: 6px 9px; font-size: 13px; }
+  #hint { white-space: normal; text-align: center; width: 90vw; bottom: 200px; }
+}
+
+.muted { color: rgba(255,255,255,0.6); font-size: 12px; }

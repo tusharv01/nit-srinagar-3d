@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1822">
+  <title>NIT Srinagar in 3D</title>
+  <meta name="description" content="An unofficial, interactive 3D map of the NIT Srinagar campus: walk, fly, search places and get walking directions, in any season.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="NIT Srinagar in 3D">
+  <meta property="og:description" content="An unofficial, interactive 3D map of the NIT Srinagar campus on the banks of Dal Lake.">
+  <meta property="og:url" content="https://tusharv01.github.io/nit-srinagar-3d/">
+  <meta property="og:image" content="https://tusharv01.github.io/nit-srinagar-3d/preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="3D view of the Main Faculty Building at NIT Srinagar in autumn, with the fountain and the Indian flag in front">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://tusharv01.github.io/nit-srinagar-3d/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f1822'/%3E%3Cpath d='M4 17 16 7l12 10v2H4z' fill='%232f8f8a'/%3E%3Cpath d='M7 19h18v7H7z' fill='%23f3ede2'/%3E%3Cpath d='M14 20h4v6h-4z' fill='%23c0603f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-mode="orbit">
+  <div id="app"></div>
+
+  <div id="loader">
+    <div class="loader-box">
+      <h1>NIT Srinagar <span>in 3D</span></h1>
+      <p>Hazratbal, on the banks of Dal Lake</p>
+      <div class="bar"><i id="loadbar"></i></div>
+      <small id="loadmsg">Loading map data…</small>
+    </div>
+  </div>
+
+  <!-- top bar: brand, clock, panels -->
+  <header id="top">
+    <div class="brand"><b>NIT Srinagar</b><span>3D campus</span></div>
+    <div id="clock"></div>
+    <div class="top-right">
+      <button id="btn-places" title="Search places (P)">Places</button>
+      <button id="btn-dir" title="Directions (Shift+D)">Directions</button>
+      <button id="btn-tour" title="Guided tour (T)">Tour</button>
+    </div>
+  </header>
+
+  <!-- category filter chips -->
+  <nav id="chips" aria-label="Filter destinations"></nav>
+
+  <aside id="places" class="panel side hidden">
+    <input id="search" placeholder="Search hostels, labs, library…" autocomplete="off">
+    <ul id="placelist"></ul>
+  </aside>
+
+  <aside id="dir" class="panel side hidden">
+    <h4>Directions <small>walking, along campus paths</small></h4>
+    <label>From <select id="dir-from"></select></label>
+    <button id="dir-swap" title="Swap">⇅</button>
+    <label>To <select id="dir-to"></select></label>
+    <button id="dir-go" class="on wide">Show route</button>
+    <div id="dir-out"></div>
+  </aside>
+
+  <canvas id="minimap" width="220" height="220"></canvas>
+  <nav id="tools" aria-label="View">
+    <button id="v-north" title="Turn north up (N)" aria-label="Turn north up"><svg id="needle" viewBox="0 0 24 24"><path d="M12 2l4 10H8z" fill="#ffb444"/><path d="M12 22l4-10H8z" fill="#9fb0c2"/></svg></button>
+    <button id="v-top" title="Top view (M)" aria-label="Top view"><svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg></button>
+    <button id="v-replay" title="Replay the opening flight" aria-label="Replay the opening flight"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg></button>
+    <button id="v-hide" title="Hide all buttons (H)" aria-label="Hide all buttons"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10 5.2A9.8 9.8 0 0 1 22 12a14 14 0 0 1-3 3.7M6.500 6.600A14 14 0 0 0 2 12a10.500 10.500 0 0 0 15 5.500"/></svg></button>
+    <button id="v-photo" title="Save a photo of this view" aria-label="Save a photo of this view"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.500 3.500 0 1 0 .01 0"/></svg></button>
+    <button id="v-me" title="My location (stays on this device)" aria-label="My location"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .01 0M12 2v3M12 19v3M2 12h3M19 12h3M12 11a1 1 0 1 0 .01 0"/></svg></button>
+    <button id="v-full" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </nav>
+  <button id="v-show">Show buttons</button>
+  <button id="v-skip">Skip</button>
+
+  <div id="card" class="panel hidden"></div>
+  <div id="caption" class="hidden"></div>
+  <div id="hint"></div>
+  <div id="guide" class="panel hidden" role="status"><svg viewBox="0 0 24 24"><path d=""/></svg><div><b></b><span></span></div><button id="guide-stop">Stop</button></div>
+
+  <!-- on-screen movement for touch devices in walk/fly mode -->
+  <div id="pad" aria-hidden="true">
+    <button data-k="up">▲</button>
+    <button data-k="left">◀</button><button data-k="down">▼</button><button data-k="right">▶</button>
+    <button data-k="rise" class="fly-only">↑</button><button data-k="sink" class="fly-only">↓</button>
+  </div>
+
+  <footer id="dock">
+    <div class="modes">
+      <button data-mode="orbit" class="on" title="Orbit (1)">Orbit</button>
+      <button data-mode="walk" title="Walk (2)">Walk</button>
+      <button data-mode="fly" title="Fly (3)">Fly</button>
+    </div>
+    <button id="live" title="The campus right now: present time and weather">Live</button>
+    <label class="time">Time <input id="time" type="range" min="0" max="23.9" step="0.1" value="16.9"></label>
+    <label>Season
+      <select id="season">
+        <option value="spring">Spring</option>
+        <option value="summer">Summer</option>
+        <option value="autumn">Autumn (Chinar)</option>
+        <option value="winter" selected>Winter</option>
+        <option value="dry">Winter, no snow</option>
+      </select>
+    </label>
+    <label>Weather
+      <select id="weather">
+        <option value="clear">Clear</option>
+        <option value="cloudy">Cloudy</option>
+        <option value="rain">Rain</option>
+        <option value="fog">Fog</option>
+        <option value="snow" selected>Snow</option>
+      </select>
+    </label>
+    <label class="chk"><input id="labels" type="checkbox" checked> Labels</label>
+  </footer>
+
+  <div id="credit">
+    <span class="author">Developed with <span class="love" role="img" aria-label="love">♥</span> by <a href="https://www.linkedin.com/in/tusharverma01/" target="_blank" rel="noopener" title="Tushar Verma on LinkedIn">Tushar Verma</a></span>
+    <span>Unofficial · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> ·
+      <details>
+        <summary>Sources</summary>
+        <div class="panel">
+          <p><b>An unofficial map</b>, not a publication of the institute.</p>
+          <p>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL</p>
+          <p>Elevation: Copernicus DEM, via Open-Meteo</p>
+          <p>Live weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, CC BY 4.0</p>
+          <p>Tree positions and some outlines traced from Esri World Imagery</p>
+          <p>Building heights are partly estimated.</p>
+        </div>
+      </details></span>
+  </div>
+
+  <noscript>This map needs JavaScript.</noscript>
+  <script>
+    // Startup problems that main.js can't report itself: no WebGL, or Three.js blocked by the network.
+    function startFailed() {
+      if (!document.getElementById('loader').classList.contains('done')) document.getElementById('loadmsg').textContent =
+        "The 3D map couldn't start. Check your connection and reload, or try a recent version of Chrome, Edge, Firefox or Safari.";
+    }
+    addEventListener('error', startFailed);
+  </script>
+  <script type="module" src="js/main.js" onerror="startFailed()"></script>
+</body>
+</html>
