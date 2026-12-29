@@ -10,12 +10,12 @@ import { footprints } from './world.js';
 import { fields } from './landmarks.js';
 import { crosses, rails } from './rails.js';
 import { pointInRing } from './geo.js';
-import { buildHero } from './hero.js';
+import { loadHero } from './hero.js';
 import { blobMaterial, carAt, carGeometry, tint } from './life.js';
 import { buildFighter, buildTourer } from './luxury.js';
 import { blocked, freeSpot, look, setDriver, walker } from './controls.js';
 
-const clamp = THREE.MathUtils.clamp, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 // speeds in m/s; `body` = circles along the vehicle that must stay clear; back/up = where the camera sits
 const RIDES = {
@@ -26,55 +26,30 @@ const RIDES = {
   superbike: { name: 'Luxury bike', like: 'Inspired by the Neiman Marcus Limited Edition Fighter', max: 18, fast: 36, off: 7, acc: 12, brake: 17, base: 1.6, turn: 0.55, r: 0.42, body: [-0.85, 0, 0.85], back: 6.6, up: 1.0, eye: 1.5, lean: true, blob: [1.2, 2.7] },
   supercar: { name: 'Luxury car', like: 'Inspired by the Rolls-Royce La Rose Noire Droptail', max: 18, fast: 36, off: 6, acc: 10, brake: 17, base: 3.1, turn: 0.62, r: 0.98, body: [-1.7, -0.6, 0.6, 1.7], back: 9, up: 1.0, eye: 1.3, blob: [3.1, 6.3], car: true, open: true, seat: [-0.42, -0.37], nose: 2.6 },
 };
+const HIPS = 0.94; // height of the hip joints when standing
 const me = { on: false, ride: 'foot', x: 0, z: 0, y: 0, h: 0, v: 0, steer: 0, step: 0, spin: 0, roll: 0, pitch: 0, first: false, reach: 4, off: false };
 let campus, gates = [], camera, root, fig, rides = {}, blob, beam, lampMat, tailMat, onChange = () => {};
 
 // ---------- figure ----------
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.88, ...o });
-const DOWN = V(0, -1, 0), HIP = 0.9, THIGH = 0.43, SHIN = 0.43, UPPER = 0.28, FORE = 0.27;
-const NECK = 1.47, WAIST = 0.93, HEAD = 1.2; // a slightly large head, like the picture the figure follows
-
-function buildFigure() {
-  const g = new THREE.Group(), torso = new THREE.Group(), head = new THREE.Group(), hero = buildHero(), t = {};
-  g.add(torso);
-  head.position.y = NECK - HIP; head.scale.setScalar(HEAD); torso.add(head); // turns on the neck, so a rider leaning forward still looks ahead
-  const part = (k, geo, material, up) => { t[k] = new THREE.Mesh(geo.translate(0, up ? -NECK : -HIP, 0), material); (up ? head : torso).add(t[k]); };
-  for (const [k, [geo, m]] of Object.entries(hero.head)) part(k, geo, m, true);
-  for (const [k, [geo, m]] of Object.entries(hero.body)) part(k, geo, m, false);
-  part('helmet', mergeGeometries([new THREE.SphereGeometry(0.158, 18, 12, 0, 6.3, 0, 2.0).scale(0.95, 1.08, 1.08).translate(0, 1.64, -0.012), new THREE.CylinderGeometry(0.135, 0.12, 0.09, 16, 1, true).scale(1, 1, 1.06).translate(0, 1.54, -0.012)]), mat(0x8c1d22, { roughness: 0.25 }), true);
-  part('visor', new THREE.SphereGeometry(0.163, 16, 6, Math.PI * 1.5 - 1.0 + Math.PI, 2.0, 1.15, 0.62).scale(0.95, 1.08, 1.08).translate(0, 1.64, -0.008), mat(0x11161c, { roughness: 0.1 }), true);
-  const limbs = { legs: [], arms: [] }, { limb, m } = hero;
-  for (const s of [1, -1]) {
-    const add = (geo, material, band, bandMat) => { const o = new THREE.Mesh(geo, material); if (band) o.add(new THREE.Mesh(band, bandMat)); g.add(o); return o; };
-    limbs.legs.push({ s, a: add(limb.thigh, m.trousers), b: add(limb.shin, m.trousers, limb.turnup, m.wool), end: add(limb.boot, m.boot) });
-    limbs.arms.push({ s, a: add(limb.upper, m.coat), b: add(limb.fore, m.coat, limb.cuff, m.lining), end: add(limb.hand, m.skin) });
-  }
-  const geo = t.coat.geometry;
-  return { g, torso, head, t, hem: hero.hem, cloth: { geo, rest: geo.attributes.position.array.slice() }, ...limbs };
+let loading;
+/** The model is fetched once the map is up (or at the first Walk, if that comes sooner). */
+function fetchFigure() {
+  return loading ??= loadHero('models/visitor.glb').then(h => {
+    const centre = new THREE.Group(), { head } = h.bones, add = (geo, m) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; centre.add(o); };
+    centre.scale.setScalar(0.95); centre.position.set(0, 1.66, 0.045).sub(head.rest); head.o.add(centre);
+    add(mergeGeometries([new THREE.SphereGeometry(0.158, 28, 18, 0, 6.3, 0, 2.0).scale(0.93, 1.02, 1.08), new THREE.CylinderGeometry(0.133, 0.118, 0.09, 24, 1, true).scale(1, 1, 1.06).translate(0, -0.095, 0)]), mat(0x8c1d22, { roughness: 0.25, side: THREE.DoubleSide }));
+    add(new THREE.SphereGeometry(0.162, 24, 8, Math.PI * 1.5 - 1.0 + Math.PI, 2.0, 1.15, 0.62).scale(0.93, 1.02, 1.08), mat(0x11161c, { roughness: 0.1 }));
+    fig = { ...h, helmet: centre }; root.add(h.g); dressUp(); glow(); if (me.on) place(1, 0);
+  }).catch(e => { loading = null; console.warn('The figure could not be loaded', e); });
 }
 
-const dir = V(), mid = V(), bend = V(), q = new THREE.Quaternion();
-/** Two-bone reach: puts limb pieces a and b between `from` and `to`, bending towards `pole`. */
-function reach(l, from, to, la, lb, pole) {
-  dir.subVectors(to, from);
-  const d = clamp(dir.length(), 0.05, (la + lb) * 0.999);
-  dir.normalize();
-  const along = (la * la - lb * lb + d * d) / (2 * d), out = Math.sqrt(Math.max(0, la * la - along * along));
-  bend.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
-  mid.copy(from).addScaledVector(dir, along).addScaledVector(bend, out);
-  l.a.position.copy(from);
-  l.a.quaternion.setFromUnitVectors(DOWN, bend.subVectors(mid, from).normalize());
-  l.b.position.copy(mid);
-  l.end.position.copy(from).addScaledVector(dir, d);
-  l.b.quaternion.setFromUnitVectors(DOWN, bend.subVectors(l.end.position, mid).normalize());
-}
-
-/** On a saddle the coat is hitched up; on the motorbikes the figure wears a helmet. */
+/** On the motorbikes the figure wears a helmet; in the cars the satchel is put away. */
 function dressUp() {
-  const riding = me.ride !== 'foot', helmet = me.ride === 'bike' || me.ride === 'superbike', { t } = fig;
-  t.coat.visible = t.buttons.visible = !riding; t.coatShort.visible = riding;
-  t.bag.visible = t.buckles.visible = !RIDES[me.ride].car;
-  t.helmet.visible = t.visor.visible = helmet; t.hair.visible = !helmet;
+  if (!fig) return;
+  const { meshes: m } = fig, helmet = me.ride === 'bike' || me.ride === 'superbike';
+  m.bag.visible = m.buckles.visible = !RIDES[me.ride].car;
+  fig.helmet.visible = helmet; m.hair.visible = m.locks.visible = !helmet;
 }
 
 // ---------- vehicles (nose towards +Z) ----------
@@ -295,69 +270,72 @@ function drive(dt, k) {
   me.spin += me.v * dt;
 }
 
-const from = V(), to = V(), pole = V(), LEG = V(0, 0.1, 1), mat4 = new THREE.Matrix4();
-/** Lets the lower half of the coat swing: its front and back reach as far as the legs do (z of each foot). */
-function drape(z0, z1, t) {
-  const front = Math.max(0, Math.max(z0, z1) * 0.5 - 0.06), back = Math.max(0, -Math.min(z0, z1) * 0.5 - 0.06) + 0.012 * Math.min(me.v, 8), sway = Math.sin(me.step) * 0.02 * Math.min(1, me.v) + Math.sin(t * 1.3) * 0.004;
-  const key = front + back * 3 + sway * 7; if (Math.abs(key - fig.last) < 1e-4) return; fig.last = key;
-  const { geo, rest } = fig.cloth, p = geo.attributes.position, a = p.array;
-  for (let i = 0; i < p.count; i++) {
-    const y = rest[i * 3 + 1], f = Math.max(0, WAIST - HIP - y) / (WAIST - fig.hem); if (!f) continue;
-    const z = rest[i * 3 + 2], k = z / 0.2, w = f * Math.max(-1, Math.min(1, k));
-    a[i * 3] = rest[i * 3] + sway * f; a[i * 3 + 1] = y + (k > 0 ? front : back) * f * f * Math.abs(k) * 0.12; a[i * 3 + 2] = z + (k > 0 ? front : back) * w;
-  }
-  p.needsUpdate = true;
-}
-
-const feet = [0, 0];
+const to = V(), pole = V(), hd = V(), hn = V(), smooth = x => x * x * (3 - 2 * x);
 function pose(t) {
-  const R = RIDES[me.ride], g = rides[me.ride], foot = me.ride === 'foot', stride = foot ? clamp(me.v / 3.2, 0, 1.45) : 0;
-  let hipY = HIP + 0.02 - 0.035 * stride + Math.abs(Math.cos(me.step)) * 0.03 * stride, hipZ = 0, tilt = 0.05 * stride;
-  if (g) { hipY = g.seat.y; hipZ = g.seat.z; tilt = g.leanBody; }
-  fig.torso.position.set(0, hipY, hipZ);
-  fig.torso.rotation.set(tilt, foot ? Math.sin(me.step) * 0.08 * stride : 0, 0);
-  fig.head.rotation.x = -tilt * 0.8;
-  const breathe = Math.sin(t * 1.7) * 0.004;
-  fig.legs.forEach((l, i) => {
-    from.set(l.s * 0.085, hipY, hipZ);
-    let tip = 0;
+  const R = RIDES[me.ride], g = rides[me.ride], foot = me.ride === 'foot', { trunk: T } = fig, ph = me.step;
+  const go = foot ? clamp(me.v / 1.6, 0, 1) : 0, run = foot ? smooth(clamp((me.v - 2) / 2.2, 0, 1)) : 0, sprint = foot ? clamp((me.v - 4.5) / 5, 0, 1) : 0, mix = (a, b) => a + (b - a) * run;
+  const breathe = Math.sin(t * 1.7), idle = 1 - go;
+  // trunk: hips and shoulders turn against each other, the head stays level
+  const swing = Math.sin(ph) * go, lean = g ? g.leanBody : go * mix(0.04, 0.13 + 0.10 * sprint);
+  if (g) fig.hips(0, g.seat.y + (g.crank ? 0.03 : 0), g.seat.z, lean * 0.45 - (R.car ? 0.1 : 0), 0, 0);
+  else fig.hips(Math.sin(t * 0.42) * 0.012 * idle + Math.cos(ph) * -0.012 * go * (1 - run), HIPS - go * mix(0.022, 0.055) + Math.abs(mix(Math.cos(ph), Math.cos(ph + 0.5))) * go * mix(0.025, 0.055), 0, lean * 0.5, swing * -mix(0.09, 0.14), Math.cos(ph) * 0.035 * go);
+  const up = lean * (g ? 0.55 : 0.5) / 3;
+  fig.turn(T.spine04, up, swing * 0.09, Math.cos(ph) * -0.02 * go);
+  fig.turn(T.spine02, up + breathe * 0.006, swing * 0.09, 0);
+  fig.turn(T.spine01, up + breathe * 0.008, swing * 0.08, 0);
+  const glance = idle * smooth(clamp(Math.sin(t * 0.31) * 2 - 1, 0, 1)) * 0.35 - idle * smooth(clamp(Math.sin(t * 0.23 + 2) * 2 - 1, 0, 1)) * 0.3 + (g ? clamp(-me.steer, -0.4, 0.4) * 0.7 : 0);
+  fig.face(T.neck01, lean * 0.35, glance * 0.4, 0);
+  fig.face(T.head, lean * 0.12 + 0.02 + breathe * 0.004, glance, 0);
+  fig.sides.forEach((k, i) => {
+    const s = k.s, ankle = k.leg[2].rest.y; let tip = 0;
+    fig.locate(k.leg[0]);
     if (foot) {
-      const a = me.step + (i ? Math.PI : 0), up = Math.max(0, Math.cos(a));
-      to.set(l.s * 0.085, 0.07 + up * 0.13 * stride, Math.sin(a) * 0.31 * stride);
-      tip = Math.sin(a) < 0 ? 0.5 * stride * -Math.sin(a) : -0.15 * stride * Math.sin(a);
+      const a = ph + (i ? Math.PI : 0), sa = Math.sin(a), air = Math.max(0, Math.cos(a)), behind = Math.max(0, -sa); // on the ground while moving back
+      const len = mix(0.33, 0.43 + 0.12 * sprint);
+      to.set(s * lerp(0.115, mix(0.095, 0.07), go), ankle + go * (air * mix(0.10, 0.17 + 0.24 * clamp(0.35 - sa, 0, 1) * (1 + 0.35 * sprint)) + behind * mix(0.085, 0.12)), go * (sa * len + mix(0, -0.06)));
+      tip = go * (behind * mix(0.62, 1.0) + air * behind * mix(0.3, 0.8) - Math.max(0, sa) * mix(0.26, 0.05));
+      pole.set(s * 0.12, 0, 1);
     } else if (g.crank) {
       const a = me.spin / 0.33 / 2.4 + (i ? Math.PI : 0), y = 0.29 - Math.sin(a) * 0.165, z = -0.04 + Math.cos(a) * 0.165;
       g.pedals[i].position.set(0, y, z);
-      if (Math.abs(me.v) < 0.25 && i === 0) to.set(0.27, 0.06, -0.02); // a foot on the ground at a stop
-      else to.set(l.s * 0.115, y + 0.075, z - 0.05);
-    } else if (!R.car && Math.abs(me.v) < 0.25 && i === 0) to.set(0.32, 0.06, g.seat.z + 0.19);
-    else to.set(l.s * g.foot.x, g.foot.y, g.foot.z);
-    pole.copy(LEG); if (!foot) pole.x = l.s * 0.25; if (R.car) pole.y = 1;
-    feet[i] = to.z;
-    reach(l, from, to, THIGH, SHIN, pole);
-    l.end.rotation.set(tip, l.s * 0.08, 0);
+      if (Math.abs(me.v) < 0.25 && i === 0) to.set(0.25, ankle, -0.02); // a foot on the ground at a stop
+      else { to.set(s * 0.115, y + 0.085 + 0.02 * Math.cos(a), z - 0.10); tip = 0.12 - 0.22 * Math.sin(a); }
+      pole.set(s * 0.12, 0.1, 1);
+    } else {
+      if (!R.car && Math.abs(me.v) < 0.25 && i === 0) to.set(0.31, ankle, g.seat.z + 0.19); else to.set(s * g.foot.x, g.foot.y, g.foot.z);
+      pole.set(s * 0.25, R.car ? 1 : 0.1, 1); if (R.car) tip = -0.5;
+    }
+    fig.reach(k.leg, k.L, k.knee, to, pole);
+    fig.face(k.leg[2], tip, s * (foot ? lerp(0.14, 0.03, go) : 0.08), 0);
+    fig.turn(k.leg[3], foot ? -clamp(tip, 0, 0.75) * 0.8 * (to.y < ankle + 0.16 ? 1 : 0.2) : 0, 0, 0);
   });
-  if (fig.t.coat.visible) drape(feet[0], feet[1], t);
-  if (g?.crank) g.crank.rotation.x = me.spin / 0.33 / 2.4;
-  mat4.makeRotationFromEuler(fig.torso.rotation).setPosition(fig.torso.position);
-  fig.arms.forEach((l, i) => {
-    from.set(l.s * 0.196, 1.36 - HIP + breathe, 0).applyMatrix4(mat4);
+  fig.sides.forEach((k, i) => {
+    const s = k.s, back = Math.sin(ph + (i ? 0 : Math.PI)) * go; // against the leg of the same side
+    fig.turn(k.collar, 0, s * back * -0.08, s * (foot ? -0.05 : 0.02) );
+    const sh = fig.locate(k.arm[0]);
     if (foot) {
-      const a = Math.sin(me.step + (i ? 0 : Math.PI)) * stride, run = me.v > 4.5 ? 1 : 0;
-      to.set(l.s * (0.29 + 0.02 * stride), from.y - 0.52 + (0.06 + run * 0.2) * stride + Math.max(0, a) * 0.06, from.z + 0.04 + a * 0.26 + run * 0.12);
-      pole.set(l.s * 0.3, 0, -1);
+      const hang = 0.525 - 0.012 * breathe * idle;
+      to.set(sh.x + s * mix(0.115, 0.03 - 0.10 * Math.max(0, back)), sh.y - mix(hang - Math.abs(back) * 0.05, 0.30 - 0.16 * back), sh.z + mix(0.05 + back * 0.25, 0.10 + back * (0.27 + 0.07 * sprint)));
+      pole.set(s * mix(0.45, 0.35), 0, -1);
+      hn.set(-s, mix(0, -0.25), mix(-0.75, -0.2));
     } else if (g.hold) { // hands on the steering wheel
       const a = -me.steer * 1.6 + (i ? Math.PI : 0), r = g.hold.x;
       to.set(Math.cos(a) * r, g.hold.y - Math.sin(-a) * r * 0.9, g.hold.z + Math.sin(-a) * r * 0.35);
-      pole.set(l.s * 0.8, -1, -0.2);
+      hd.set(-s * 0.35, 0.65, 0.75); hn.set(-s * 0.75, -0.25, 0.6);
+      to.addScaledVector(hd.normalize(), -0.085).addScaledVector(hn.normalize(), -0.03);
+      pole.set(s * 0.6, -1, -0.3);
     } else { // hands follow the handlebar as it turns
-      const f = g.fronts[0].position, c = Math.cos(-me.steer), s = Math.sin(-me.steer), x = l.s * g.grip.x, z = g.grip.z - f.z;
-      to.set(x * c + z * s, g.grip.y, f.z - x * s + z * c);
-      pole.set(l.s * 0.9, -0.5, -0.4);
+      const f = g.fronts[0].position, c = Math.cos(-me.steer), n = Math.sin(-me.steer), x = s * g.grip.x, z = g.grip.z - f.z;
+      to.set(x * c + z * n, g.grip.y, f.z - x * n + z * c);
+      hd.set(-s * 0.12, -0.35, 1); hn.set(-s * 0.1, -1, -0.3);
+      to.addScaledVector(hd.normalize(), -0.085).addScaledVector(hn.normalize(), -0.03);
+      pole.set(s * 0.75, -0.7, -0.4);
     }
-    reach(l, from, to, UPPER, FORE, pole);
-    l.end.quaternion.copy(l.b.quaternion);
+    fig.reach(k.arm, k.A, k.elbow, to, pole);
+    if (foot) { hd.subVectors(k.arm[2].p, k.arm[1].p).normalize(); hd.x -= s * 0.12; hd.z += mix(0.1, 0); } // the hand carries on from the forearm
+    fig.hand(k, hd, hn);
   });
+  fig.apply();
 }
 
 function place(dt, t) {
@@ -372,9 +350,11 @@ function place(dt, t) {
   root.position.set(me.x, me.y, me.z);
   root.rotation.set(me.pitch, me.h, me.roll, 'YXZ');
   for (const k in rides) rides[k].visible = k === me.ride && !(me.first && R.car && !R.open);
-  fig.g.visible = !(R.car && !R.open) && !me.first && !(me.ride === 'foot' && me.reach < 1.25); // in a tight corner the camera would only see the coat
-  fig.g.position.x = g?.side ?? 0;
-  if (fig.g.visible) pose(t);
+  if (fig) {
+    fig.g.visible = !(R.car && !R.open) && !me.first && !(me.ride === 'foot' && me.reach < 1.25); // in a tight corner the camera would only see the coat
+    fig.g.position.x = g?.side ?? 0;
+    if (fig.g.visible) pose(t);
+  }
   const [w, l] = R.blob ?? [0.95, 0.95];
   blob.position.set(me.x, me.y + 0.02, me.z); blob.rotation.set(me.pitch, me.h, 0, 'YXZ'); blob.scale.set(w, 1, l);
   if (beam.visible = !!g && beam.material.opacity > 0.02) {
@@ -416,13 +396,13 @@ export function initAvatar(data, scene, cam) {
   gates = (data.gates ?? []).filter(g => g.main); // Gate 1 is kept locked
   indexMap(data);
   root = new THREE.Group(); root.visible = false; scene.add(root);
-  fig = buildFigure(); root.add(fig.g);
+  setTimeout(fetchFigure, 2500);
   buildVehicles();
   buildBeam(scene);
   blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), blobMaterial()); blob.visible = false; scene.add(blob);
   dressUp();
   setDriver({
-    enter(x, z, yaw) { me.on = root.visible = blob.visible = true; settle(x, z, yaw + Math.PI); if (!me.first) look.pitch = -0.14; me.reach = RIDES[me.ride].back; place(1, 0); film(1); onChange(me); },
+    enter(x, z, yaw) { fetchFigure(); me.on = root.visible = blob.visible = true; settle(x, z, yaw + Math.PI); if (!me.first) look.pitch = -0.14; me.reach = RIDES[me.ride].back; place(1, 0); film(1); onChange(me); },
     leave() { me.on = root.visible = blob.visible = beam.visible = false; },
     update(dt, keys) {
       if (me.ride === 'foot') walk(dt, keys); else if (dt > 0) drive(dt, keys);
@@ -453,7 +433,13 @@ export const avatar = {
   get visitor() { return me.on ? { x: me.x, z: me.z, vx: Math.sin(me.h) * me.v, vz: Math.cos(me.h) * me.v, r: me.ride === 'foot' ? 0.75 : RIDES[me.ride].car ? 2.1 : 1.3 } : null; },
 };
 export const RIDE_INFO = RIDES;
+let dusk = 0;
+/** A little light of its own after dark, as if from the lamps and windows around: otherwise the figure is a black shape. */
+function glow() {
+  if (fig) for (const o of Object.values(fig.meshes)) { const m = o.material; if (m.map) { m.emissiveMap = m.map; m.emissive.setScalar(dusk * 0.07); } }
+}
 export function setAvatarNight(n) {
   if (!beam) return;
+  dusk = n; glow();
   beam.material.opacity = n * 0.55; lampMat.emissiveIntensity = n * 2.2; tailMat.emissiveIntensity = 0.1 + n * 1.2;
 }
