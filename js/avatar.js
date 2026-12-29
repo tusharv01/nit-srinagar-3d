@@ -372,7 +372,7 @@ function place(dt, t) {
   root.position.set(me.x, me.y, me.z);
   root.rotation.set(me.pitch, me.h, me.roll, 'YXZ');
   for (const k in rides) rides[k].visible = k === me.ride && !(me.first && R.car && !R.open);
-  fig.g.visible = !(R.car && !R.open) && !me.first;
+  fig.g.visible = !(R.car && !R.open) && !me.first && !(me.ride === 'foot' && me.reach < 1.25); // in a tight corner the camera would only see the coat
   fig.g.position.x = g?.side ?? 0;
   if (fig.g.visible) pose(t);
   const [w, l] = R.blob ?? [0.95, 0.95];

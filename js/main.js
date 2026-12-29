@@ -116,11 +116,11 @@ function shadowSpan(half) {
   S = half;
   Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 3000 });
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.normalBias = 0.6 * S / 420;
+  sun.shadow.normalBias = 0.6 * Math.max(S, 330) / 420; // less than this draws stripes on snow in low sun
   dirtyShadows();
 }
 shadowSpan(MOBILE ? 300 : 420);
-sun.shadow.bias = -0.0003;
+sun.shadow.bias = -0.0005;
 sun.shadow.radius = 3;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b5a48, 0.9);

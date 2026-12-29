@@ -68,6 +68,20 @@ export const stopFlight = () => cancelAnim();
 /** Stop a camera flight; its promise still resolves, so whoever awaits it (the tour) never hangs. */
 function cancelAnim() { const d = anim?.done; anim = null; d?.(); }
 
+const FRONT = { x: -240, z: -68, tx: -197, tz: -65.5 }; // drive in front of the fountain and the Main Faculty Building
+
+/** The view direction nearest to `yaw` with 5 m of open space behind the visitor, where the camera stands. */
+function roomy(spot, yaw) {
+  let best = yaw, most = -1;
+  for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4, 3.14]) {
+    let d = 0; // the camera is behind: +(sin, cos) of the yaw
+    while (d < 5 && !blocked(spot.x + Math.sin(yaw + turn) * (d + 0.5), spot.z + Math.cos(yaw + turn) * (d + 0.5))) d += 0.5;
+    if (d >= 5) return yaw + turn;
+    if (d > most) { most = d; best = yaw + turn; }
+  }
+  return best;
+}
+
 export function setMode(m) {
   if (m === mode) return;
   cancelAnim();
@@ -97,7 +111,10 @@ export function setMode(m) {
       const dir = t.clone().sub(camera.position).setY(0).normalize();
       look.yaw = Math.atan2(-dir.x, -dir.z);
       look.pitch = m === 'fly' ? -0.25 : 0;
-      if (m === 'walk') {
+      if (m === 'walk' && t.distanceTo(camera.position) > 400) { // from the overview nobody has picked a spot: start on the drive to the main building
+        look.yaw = Math.atan2(-(FRONT.tx - FRONT.x), -(FRONT.tz - FRONT.z));
+        driver.enter(FRONT.x, FRONT.z, look.yaw);
+      } else if (m === 'walk') {
         const spot = freeSpot(t.x, t.z);
         let ax = spot.x - t.x, az = spot.z - t.z;
         const L = Math.hypot(ax, az);
@@ -109,6 +126,7 @@ export function setMode(m) {
           }
           look.yaw = Math.atan2(ax, az);
         }
+        look.yaw = roomy(spot, look.yaw);
         driver.enter(spot.x, spot.z, look.yaw);
       } else {
         camera.position.copy(t).add(new THREE.Vector3(0, 60, 0)).addScaledVector(dir, -80);
