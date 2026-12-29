@@ -88,6 +88,7 @@ function paintGround(ctx, W, H, season) {
     if (a.k === 'wood') fill([a.p, ...a.o], P.wood);
   }
   for (const a of D.areas) {
+    if (a.k === 'paved') fill([a.p, ...a.o], season === 'winter' ? '#b4b3ae' : '#a89f8e');
     if (a.k === 'parking') fill([a.p, ...a.o], season === 'winter' ? '#b8bdc0' : '#8d8f8c');
     if (a.k === 'pitch') {
       const sport = (a.sport || '').split(';')[0];
@@ -127,6 +128,16 @@ function paintGround(ctx, W, H, season) {
   }
   ctx.restore();
 
+  if (season === 'autumn') { // fallen leaves under the chinars and poplars
+    const r = mulberry(21), tones = ['#b5491d', '#d98a2b', '#c9a03a', '#8e3a1c', '#dcb24a'];
+    for (const [x, z, , seed, crown] of D.trees) {
+      if (seed >= 830) continue;
+      const R = seed < 550 ? (crown ?? 6) * 1.25 + 1.5 : 3;
+      for (let i = 0, n = R * R * 4.5; i < n; i++) { const a = r() * 6.28, d = Math.sqrt(r()) * R; ctx.globalAlpha = 0.35 + 0.5 * r(); ctx.fillStyle = tones[Math.floor(r() * 5)]; ctx.fillRect((x + Math.cos(a) * d - x0) * sx, (z + Math.sin(a) * d - z0) * sz, 1, 1); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
   // shoreline: sandy/stony edge under lakes
   for (const a of D.areas) {
     if (a.k !== 'water') continue;
@@ -145,7 +156,47 @@ function mulberry(a) {
   };
 }
 
-let groundCanvas, groundTex, farMesh, waterMat;
+let groundCanvas, groundTex, farMesh, waterMat, lawn;
+
+/** Where grass grows, for the blades (grass.js) and the ground's grain: white = lawn, grey = mown short, black = hard ground. */
+function lawnMask() {
+  const xs = D.campus.map(p => p[0]), zs = D.campus.map(p => p[1]), pad = 12, S = 2048;
+  const x0 = Math.min(...xs) - pad, z0 = Math.min(...zs) - pad, w = Math.max(...xs) + pad - x0, h = Math.max(...zs) + pad - z0;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), k = S / w, trace = p => { g.beginPath(); p.forEach(([x, z]) => g.lineTo((x - x0) / w * S, (z - z0) / h * S)); };
+  const fill = (p, v, edge = 0) => { trace(p); g.closePath(); g.fillStyle = g.strokeStyle = `rgb(${v},${v},${v})`; g.fill(); if (edge) { g.lineWidth = edge * 2 * k; g.stroke(); } };
+  g.lineJoin = g.lineCap = 'round';
+  g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
+  for (const a of D.areas) {
+    const sport = (a.sport || '').split(';')[0];
+    if (a.k === 'pitch' && sport === 'cricket') fill(a.p, 90);
+    else if (a.k === 'water' || a.k === 'paved' || a.k === 'parking' || a.k === 'track' || (a.k === 'pitch' && sport !== 'table_tennis')) fill(a.p, 0, a.k === 'track' ? 7 : 0.4);
+  }
+  for (const f of D.features) if (f.p) fill(f.p, 0, 0.8);
+  if (D.amphi) { g.beginPath(); g.arc((D.amphi.x - x0) * k, (D.amphi.z - z0) / h * S, (D.amphi.r + 1.8) * k, 0, 6.3); g.fillStyle = '#000'; g.fill(); }
+  for (const t of D.yard?.tables ?? []) { g.beginPath(); g.arc((t.x - x0) * k, (t.z - z0) / h * S, 3.4 * k, 0, 6.3); g.fillStyle = '#000'; g.fill(); }
+  g.strokeStyle = '#000';
+  for (const r of D.roads) if (r.k !== 'wall') { trace(r.p); g.lineWidth = (r.w + 0.5) * k; g.stroke(); }
+  for (const b of D.buildings) fill(b.p, 0, 0.7);
+  const texture = new THREE.CanvasTexture(c); texture.flipY = false; texture.generateMipmaps = false; texture.minFilter = THREE.LinearFilter;
+  return { texture, box: [x0, z0, w, h] };
+}
+export const groundInfo = () => ({ ground: { texture: groundTex, box: [D.near.x0, D.near.z0, D.near.dx * (D.near.nx - 1), D.near.dz * (D.near.nz - 1)] }, mask: lawn, near: D.near });
+
+/** Small waves as a tiling normal map. */
+function waves() {
+  const S = 256, h = new Float32Array(S * S), px = new Uint8Array(S * S * 4), r = mulberry(9), w = Array.from({ length: 26 }, () => { const n = 2 + Math.floor(r() * 13), a = (r() - 0.5) * 2.2; return [Math.round(Math.cos(a) * n), Math.round(Math.sin(a) * n), r() * 6.28, 1 / (n + 2)]; });
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) for (const [i, j, p, a] of w) h[y * S + x] += a * Math.sin((x * i + y * j) / S * 6.28319 + p);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S], dy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x], l = Math.hypot(dx * 3, dy * 3, 1), o = (y * S + x) * 4;
+    px[o] = (-dx * 3 / l * 0.5 + 0.5) * 255; px[o + 1] = (-dy * 3 / l * 0.5 + 0.5) * 255; px[o + 2] = (1 / l * 0.5 + 0.5) * 255; px[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(px, S, S);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 19, 1 / 19); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+/** The waves drift, and flatten out as the camera climbs, where they would only show as a pattern. */
+export function updateWater(dt, height) { if (waterMat) { waterMat.normalScale.setScalar(0.55 * Math.min(1, 14 / Math.max(1, height))); const o = waterMat.normalMap.offset; o.x = (o.x + dt * 0.012) % 1; o.y = (o.y + dt * 0.007) % 1; } }
 
 export function buildTerrain(scene, renderer, texSize = 4096) {
   const g = D.near;
@@ -170,7 +221,8 @@ export function buildTerrain(scene, renderer, texSize = 4096) {
   groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   // PlaneGeometry UVs run v=1 at -z after rotation; flip so canvas row 0 = north edge (z0)
   groundTex.flipY = true;
-  const near = new THREE.Mesh(geo, addFocus(addGrain(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 }), 'grass', 3.2, 0.9)));
+  lawn = lawnMask();
+  const near = new THREE.Mesh(geo, addFocus(addGrain(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.95 }), 'grass', 3.2, 0.9, lawn)));
   near.receiveShadow = true;
   near.name = 'ground';
   scene.add(near);
@@ -199,7 +251,7 @@ export function buildTerrain(scene, renderer, texSize = 4096) {
   scene.add(farMesh);
 
   // lakes
-  waterMat = addFocus(new THREE.MeshStandardMaterial({ color: 0x3b6b80, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.92 }), 0.55); // Dal Lake stays blue, only calmer
+  waterMat = addFocus(new THREE.MeshStandardMaterial({ color: 0x3b6b80, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.94, normalMap: waves(), normalScale: new THREE.Vector2(0.55, 0.55) }), 0.55); // Dal Lake stays blue, only calmer
   for (const w of waters) {
     const shape = new THREE.Shape(w.p.map(([x, z]) => new THREE.Vector2(x, -z)));
     shape.holes = w.o.map(h => new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z))));

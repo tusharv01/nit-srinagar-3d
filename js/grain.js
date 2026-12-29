@@ -34,24 +34,30 @@ function texture(kind) {
   return t;
 }
 
-/** size = metres one texture tile covers, strength = contrast. */
-export function addGrain(mat, kind, size, strength) {
-  const tex = { value: texture(kind) };
+/** size = metres one texture tile covers, strength = contrast. lawn (ground only): grass where white, stone where black. */
+export function addGrain(mat, kind, size, strength, lawn) {
+  const tex = { value: texture(kind) }, stone = lawn && { value: texture('stone') };
   mat.onBeforeCompile = sh => {
     sh.uniforms.uGrain = tex;
     sh.uniforms.uGrainAmt = grainAmount;
+    if (lawn) Object.assign(sh.uniforms, { uStone: stone, uLawn: { value: lawn.texture }, uLawnBox: { value: new THREE.Vector4(...lawn.box) } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGrain;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrain = (modelMatrix * vec4(transformed, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGrain;\nuniform sampler2D uGrain;\nuniform float uGrainAmt;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGrain;\nuniform sampler2D uGrain;\nuniform float uGrainAmt;' + (lawn ? '\nuniform sampler2D uStone, uLawn;\nuniform vec4 uLawnBox;' : ''))
       .replace('#include <color_fragment>', `#include <color_fragment>
         { // two sizes at an angle to each other, so the tiles don't show
           float g1 = texture2D(uGrain, vGrain / ${size.toFixed(2)}).r - 0.5;
           float g2 = texture2D(uGrain, mat2(0.8, -0.6, 0.6, 0.8) * vGrain / ${(size * 6.3).toFixed(2)}).r - 0.5;
+${lawn ? `
+          vec2 lq = (vGrain - uLawnBox.xy) / uLawnBox.zw; float hard = lq.x > 0.0 && lq.y > 0.0 && lq.x < 1.0 && lq.y < 1.0 ? 1.0 - smoothstep(0.05, 0.2, texture2D(uLawn, lq).r) : 0.0;
+          g1 = mix(g1, texture2D(uStone, vGrain / 2.10).r - 0.5, hard); g2 = mix(g2, (texture2D(uStone, vGrain.yx / 13.0).r - 0.5) * 0.8, hard);
+          float patchy = texture2D(uStone, vGrain / 97.0, 2.0).r + texture2D(uStone, vGrain.yx / 41.0, 2.0).r - 1.0; // lawns are never one even green
+          diffuseColor.rgb *= 1.0 + (1.0 - hard) * uGrainAmt * patchy * vec3(1.5, 0.8, 1.0);` : ''}
           diffuseColor.rgb *= 1.0 + uGrainAmt * ${strength.toFixed(2)} * (g1 * 1.2 + g2);
         }`);
   };
-  mat.customProgramCacheKey = () => 'grain' + size + strength;
+  mat.customProgramCacheKey = () => 'grain' + size + strength + !!lawn;
   return mat;
 }

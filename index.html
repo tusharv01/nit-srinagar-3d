@@ -26,6 +26,46 @@
       }
     }
   </script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/objects/Sky.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/Pass.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/renderers/CSS2DRenderer.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="js/avatar.js">
+<link rel="modulepreload" href="js/campusstyle.js">
+<link rel="modulepreload" href="js/clothes.js">
+<link rel="modulepreload" href="js/controls.js">
+<link rel="modulepreload" href="js/crowd.js">
+<link rel="modulepreload" href="js/focus.js">
+<link rel="modulepreload" href="js/geo.js">
+<link rel="modulepreload" href="js/grain.js">
+<link rel="modulepreload" href="js/grass.js">
+<link rel="modulepreload" href="js/guide.js">
+<link rel="modulepreload" href="js/hero.js">
+<link rel="modulepreload" href="js/landmarks.js">
+<link rel="modulepreload" href="js/life.js">
+<link rel="modulepreload" href="js/locate.js">
+<link rel="modulepreload" href="js/luxury.js">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/mainbuilding.js">
+<link rel="modulepreload" href="js/players.js">
+<link rel="modulepreload" href="js/pois.js">
+<link rel="modulepreload" href="js/post.js">
+<link rel="modulepreload" href="js/rails.js">
+<link rel="modulepreload" href="js/ride.js">
+<link rel="modulepreload" href="js/shikara.js">
+<link rel="modulepreload" href="js/snow.js">
+<link rel="modulepreload" href="js/terrain.js">
+<link rel="modulepreload" href="js/trees.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/view.js">
+<link rel="modulepreload" href="js/weather.js">
+<link rel="modulepreload" href="js/world.js">
+<link rel="modulepreload" href="js/yard.js">
 </head>
 <body data-mode="orbit">
   <div id="app"></div>
@@ -84,6 +124,19 @@
   <div id="caption" class="hidden"></div>
   <div id="hint"></div>
   <div id="guide" class="panel hidden" role="status"><svg viewBox="0 0 24 24"><path d=""/></svg><div><b></b><span></span></div><button id="guide-stop">Stop</button></div>
+
+  <!-- Walk mode: how to get around -->
+  <nav id="rides" class="panel" aria-label="Get around">
+    <button data-ride="foot" class="on" title="On foot (R: next)"><svg viewBox="0 0 24 24"><path d="M13 4.500a1.500 1.500 0 1 0 .01 0M9 21l2.500-6 3 2.500V21M7 12l2.500-3.500 4-.5 2 3 3 1M11.500 15l1-6.500"/></svg><b>On foot</b></button>
+    <button data-ride="cycle" title="Cycle"><svg viewBox="0 0 24 24"><path d="M5.500 13.500a4 4 0 1 0 .01 0M18.500 13.500a4 4 0 1 0 .01 0M5.500 17.500l4-7h6l3 7M9.500 10.500l3.500 7 2.500-7L14.500 7H17M8 8h3"/></svg><b>Cycle</b></button>
+    <button data-ride="bike" title="Motorbike"><svg viewBox="0 0 24 24"><path d="M5 13.500a3.500 3.500 0 1 0 .01 0M19 13.500a3.500 3.500 0 1 0 .01 0M5 17h7l3-5h-4L9 9.500H3.500M19 17l-3.500-10H12.500M8.500 17a4 4 0 0 0-3-4"/></svg><b>Motorbike</b></button>
+    <button data-ride="superbike" class="lux" title="Luxury bike, inspired by the Neiman Marcus Limited Edition Fighter"><svg viewBox="0 0 24 24"><path d="M4.500 14a3.500 3.500 0 1 0 .01 0M19.500 14a3.500 3.500 0 1 0 .01 0M4.500 17.500l5-3h5M19.500 17.500L15.500 7.500H13M15.500 8.500L9 12.500 3 10.500M9.500 14.500l1.500-3 3 3"/></svg><b>Luxury bike</b></button>
+    <button data-ride="car" title="Car"><svg viewBox="0 0 24 24"><path d="M3 16v-3.500l2-1 2.500-5h8l3.500 5 2 1V16h-2M7 16h10M3 16h1M6.500 14.200a1.800 1.800 0 1 0 .01 0M17.500 14.200a1.800 1.800 0 1 0 .01 0M5 11.500h14"/></svg><b>Car</b></button>
+    <button data-ride="supercar" class="lux" title="Luxury car, inspired by the Rolls-Royce La Rose Noire Droptail"><svg viewBox="0 0 24 24"><path d="M2.500 16v-2.500l2-1.500 6-.5 3-3 1.500.5-1 2.500 6.500 1 1.500 1.500v2h-2M7.500 16h8.500M2.500 16h1.500M5.700 14.200a1.800 1.800 0 1 0 .01 0M18 14.200a1.800 1.800 0 1 0 .01 0"/></svg><b>Luxury car</b></button>
+    <i></i>
+    <button id="r-view" title="See through your own eyes (V)" aria-label="See through your own eyes"><svg viewBox="0 0 24 24"><path d="M2 12s4-6.500 10-6.500S22 12 22 12s-4 6.500-10 6.500S2 12 2 12zM12 9a3 3 0 1 0 .01 0"/></svg></button>
+    <span id="r-speed"></span>
+  </nav>
 
   <!-- on-screen movement for touch devices in walk/fly mode -->
   <div id="pad" aria-hidden="true">

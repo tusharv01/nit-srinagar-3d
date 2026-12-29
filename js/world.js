@@ -6,12 +6,12 @@
 //  - a building can be swapped for a hand-made glTF/GLB model via pipeline/overrides.json
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { heightAt, surfaceAt } from './terrain.js';
+import { decks, heightAt, surfaceAt } from './terrain.js';
 import { hash, orientedBox, pointInRing, ringArea } from './geo.js';
 import { buildMainFaculty, setMainBuildingNight, solidParts } from './mainbuilding.js';
 import { addGrain, grainAmount } from './grain.js';
 import { addFocus, addGhost } from './focus.js';
-import { crownGeometry, leafTexture } from './trees.js';
+import { buildForest, setForestSeason, speciesOf } from './trees.js';
 import { buildCampus, finishCampus, prepareCampus, setCampusNight } from './campusstyle.js';
 
 const FLOOR = 3.4;          // metres per storey
@@ -615,121 +615,29 @@ function buildFeatures(data, scene) {
       stone.side = THREE.DoubleSide; // lathe profiles are thin shells
       stone.color.set(0xcfc8b4);
       buildFountain(grp, R, stone);
+      decks.push((x, z) => (Math.hypot(x - cx, z - cz) < R + 3.3 ? y + 0.14 : null)); // people can step onto the platform
     } // 'lawn' = nothing raised; the ground painter draws it as grass
     grp.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
     scene.add(grp);
   }
 }
 
-// ---------- trees: chinar (broad), poplar (columnar), deodar (conifer) ----------
-const TREE_SEASON = {
-  spring: { chinar: 0x7fb24a, poplar: 0x8cc05a, deodar: 0x2f5a3a },
-  summer: { chinar: 0x4f8a35, poplar: 0x5f9a3a, deodar: 0x2a5034 },
-  autumn: { chinar: 0xc8501e, poplar: 0xe0b23a, deodar: 0x2f5a3a },
-  winter: { chinar: 0x6e5f52, poplar: 0x7d7366, deodar: 0x2f4d3c },
-  dry: { chinar: 0x6e5f52, poplar: 0x7d7366, deodar: 0x2f4d3c },
-};
-const crownMats = {};
-const crownMeshes = { chinar: [], poplar: [], deodar: [] };
-const branchMeshes = { chinar: [], poplar: [] };
-
-/** Bare winter branches in tree-local metres (trunk top at `top`), merged into one geometry per species. */
-function branchGeometry(kind) {
-  const parts = [];
-  const up = new THREE.Vector3(0, 1, 0);
-  let seed = kind === 'chinar' ? 3 : 9;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const limb = (from, dir, len, r0, r1) => {
-    const g = new THREE.CylinderGeometry(r1, r0, len, 4, 1, true).translate(0, len / 2, 0);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize()));
-    g.translate(from.x, from.y, from.z);
-    parts.push(g);
-    return from.clone().addScaledVector(dir.clone().normalize(), len);
-  };
-  const spec = kind === 'chinar'
-    ? { n: 7, top: 5, tilt: [0.55, 0.95], len: [4, 5.5], sub: 3, subLen: [2, 3.2], r: 0.2 }   // broad, spreading
-    : { n: 9, top: 3, tilt: [0.12, 0.3], len: [5, 7.5], sub: 2, subLen: [1.5, 2.5], r: 0.1 }; // columnar
-  for (let i = 0; i < spec.n; i++) {
-    const a = (i / spec.n) * Math.PI * 2 + rnd() * 0.6;
-    const t = spec.tilt[0] + rnd() * (spec.tilt[1] - spec.tilt[0]);
-    const dir = new THREE.Vector3(Math.sin(t) * Math.cos(a), Math.cos(t), Math.sin(t) * Math.sin(a));
-    const start = new THREE.Vector3(0, spec.top - rnd() * 1.2, 0);
-    const len = spec.len[0] + rnd() * (spec.len[1] - spec.len[0]);
-    const end = limb(start, dir, len, spec.r, spec.r * 0.4);
-    for (let j = 0; j < spec.sub; j++) {
-      const b = a + (rnd() - 0.5) * 1.6, tt = t * 0.7 + rnd() * 0.4;
-      const from = start.clone().lerp(end, 0.55 + j * 0.2);
-      limb(from, new THREE.Vector3(Math.sin(tt) * Math.cos(b), Math.cos(tt), Math.sin(tt) * Math.sin(b)),
-        spec.subLen[0] + rnd() * (spec.subLen[1] - spec.subLen[0]), spec.r * 0.4, spec.r * 0.12);
-    }
-  }
-  return mergeGeometries(parts);
-}
-
+// ---------- trees ----------
+/** Sizes each tree (from its crown on the imagery where that was measured) and hands them to trees.js. */
 function buildTrees(data, scene) {
-  const kinds = {
-    chinar: { trunk: new THREE.CylinderGeometry(0.35, 0.55, 1, 6), crown: crownGeometry('chinar'), list: [] },
-    poplar: { trunk: new THREE.CylinderGeometry(0.2, 0.3, 1, 5), crown: crownGeometry('poplar'), list: [] },
-    deodar: { trunk: new THREE.CylinderGeometry(0.2, 0.3, 1, 5), crown: crownGeometry('deodar'), list: [] },
-  };
-  // crown radius of a unit tree (k = 1) per kind, used to size trees whose crown was measured on imagery
   const unitR = { chinar: 6, poplar: 1.1, deodar: 3.2 }, base = { chinar: [0.8, 0.6], poplar: [0.85, 0.5], deodar: [0.8, 0.6] };
-  for (const [x, z, , seed, crown] of data.trees) {
-    const r = seed / 1000, name = r < 0.55 ? 'chinar' : r < 0.83 ? 'poplar' : 'deodar';
-    let v = (seed * 7919 % 1000) / 1000;
-    if (crown) { // invert k = a + v·b so the modelled crown matches the measured one (clamped to plausible sizes)
-      const [a, b] = base[name];
-      const k = THREE.MathUtils.clamp(crown * (name === 'poplar' ? 0.55 : 1.05) / unitR[name], 0.55, 1.5);
-      v = (k - a) / b;
-    }
-    kinds[name].list.push([x, z, v]);
-  }
-  const trunkMat = addFocus(new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 1 }));
-  const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-  // size/position per kind: [trunk scale y, trunk y, crown scale xyz, crown y]
-  const form = {
-    chinar: r => { const k = 0.8 + r * 0.6; return [5 * k, 2.5 * k, [6 * k, 4.5 * k, 6 * k], 8.5 * k]; },
-    poplar: r => { const k = 0.85 + r * 0.5; return [5.6 * k, 2.8 * k, [2.2 * k, 4.4 * k, 2.2 * k], 9 * k]; },
-    deodar: r => { const k = 0.8 + r * 0.6; return [2 * k, 1 * k, [3.2 * k, 5 * k, 3.2 * k], 5 * k]; },
-  };
-  for (const [name, k] of Object.entries(kinds)) {
-    crownMats[name] = addFocus(addSnow(new THREE.MeshStandardMaterial({ map: leafTexture(name), vertexColors: true, alphaTest: 0.4, roughness: 0.95, side: THREE.DoubleSide }), 0.35, 0.95));
-    const items = k.list.map(([x, z, r]) => [x, z, r, heightAt(x, z)]);
-    tiledInstances(items, k.trunk, trunkMat, ([x, z, r, y], m4) => {
-      const [ts, ty] = form[name](r);
-      return m4.compose(p.set(x, y + ty, z), q.setFromAxisAngle(up, r * 6.28), s.set(1, ts, 1));
-    }, { far: 1400 }).forEach(m => scene.add(m));
-    tiledInstances(items, k.crown, crownMats[name], ([x, z, r, y], m4) => {
-      const [, , cs, cy] = form[name](r);
-      return m4.compose(p.set(x, y + cy, z), q.setFromAxisAngle(up, r * 6.28), s.set(...cs));
-    }, { far: 2200 }).forEach((m, gi) => {
-      for (let i = 0; i < m.count; i++) m.setColorAt(i, c.setHSL(0, 0, 0.82 + hash(name + gi + i) * 0.3));
-      crownMeshes[name].push(m);
-      scene.add(m);
-    });
-    if (branchMeshes[name]) {
-      // trunk geometry is 1 m tall scaled by ts; branches are authored for a unit tree of size k
-      const geo = branchGeometry(name);
-      tiledInstances(items, geo, branchMat, ([x, z, r, y], m4) => {
-        const k = name === 'chinar' ? 0.8 + r * 0.6 : 0.85 + r * 0.5;
-        return m4.compose(p.set(x, y, z), q.setFromAxisAngle(up, r * 6.28), s.set(k, k, k));
-      }, { far: 900 }).forEach(m => { m.userData.off = true; branchMeshes[name].push(m); scene.add(m); });
-    }
-  }
+  const list = data.trees.map(([x, z, , seed, crown]) => {
+    const kind = speciesOf(seed), [a, b] = base[kind];
+    const k = crown ? THREE.MathUtils.clamp(crown * (kind === 'poplar' ? 0.55 : 1.05) / unitR[kind], 0.55, 1.5) : a + (seed * 7919 % 1000) / 1000 * b;
+    return { x, y: heightAt(x, z), z, k, seed, kind };
+  });
+  buildForest(list, scene, { low: quality.low, wrap: (mat, from, to) => addFocus(addSnow(mat, from, to)) });
 }
-const branchMat = addSnow(new THREE.MeshStandardMaterial({ color: 0x4a3c30, roughness: 1, side: THREE.DoubleSide }), 0.5, 0.9);
+export const quality = { low: false }; // set by main.js before buildWorld
 
 export function setWorldSeason(season) {
-  const T = TREE_SEASON[season];
   const bare = season === 'winter' || season === 'dry';
-  for (const [name, m] of Object.entries(crownMats)) {
-    m.color.set(T[name]);
-    // chinars and poplars drop their leaves: hide the crown, show the branch skeleton
-    if (name !== 'deodar') {
-      crownMeshes[name].forEach(x => (x.userData.off = bare));
-      branchMeshes[name].forEach(x => (x.userData.off = !bare));
-    }
-  }
+  setForestSeason(season);
   snowAmount.value = season === 'winter' ? 1 : 0;
   grainAmount.value = season === 'winter' ? 0.35 : 1;
   for (const f of fountains) { // Srinagar fountains are switched off in winter; the pools freeze over

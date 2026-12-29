@@ -1,14 +1,18 @@
-// Camera modes: orbit (map view), walk (first person, collides with buildings), fly (free)
+// Camera modes: orbit (map view), walk (the visitor's own figure, on foot or in a vehicle: see avatar.js), fly (free)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { surfaceAt, waterAt } from './terrain.js';
 import { footprints } from './world.js';
 import { pointInRing } from './geo.js';
 
-const EYE = 1.7;
 const keys = new Set();
 let camera, orbit, dom, mode = 'orbit';
-let yaw = 0, pitch = 0, eyeY = 0;
+/** Where the visitor looks in walk and fly mode. After a drag the view stays put until `freeUntil`. */
+export const look = { yaw: 0, pitch: 0, zoom: 1, freeUntil: 0 };
+/** Where the visitor stands in walk mode (feet). The camera is usually a few metres behind. */
+export const walker = new THREE.Vector3();
+let driver = null; // moves the visitor and the camera in walk mode: {enter, leave, update}
+export const setDriver = d => { driver = d; };
 let anim = null, freeUntil = 0;
 const listeners = [];
 
@@ -38,22 +42,24 @@ export function initControls(cam, element) {
   addEventListener('blur', () => keys.clear());
 
   // look around: pointer lock when available, drag otherwise
-  let dragging = false, lx = 0, ly = 0;
+  let dragging = null, lx = 0, ly = 0; // the pointer that is dragging: another finger may be on the arrow pad
   dom.addEventListener('pointerdown', e => {
     if (mode === 'orbit') return;
-    dragging = true; lx = e.clientX; ly = e.clientY;
+    dragging = e.pointerId; lx = e.clientX; ly = e.clientY;
   });
-  addEventListener('pointerup', () => { dragging = false; });
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (e.pointerId === dragging) dragging = null; });
+  dom.addEventListener('wheel', e => { if (mode === 'walk') { e.preventDefault(); look.zoom = THREE.MathUtils.clamp(look.zoom * Math.exp(e.deltaY * 0.0012), 0.55, 2.2); } }, { passive: false });
   dom.addEventListener('dblclick', () => { if (mode !== 'orbit') dom.requestPointerLock?.(); });
   addEventListener('pointermove', e => {
     if (mode === 'orbit') return;
     const locked = document.pointerLockElement === dom;
-    if (!locked && !dragging) return;
+    if (!locked && e.pointerId !== dragging) return;
     const dx = locked ? e.movementX : e.clientX - lx;
     const dy = locked ? e.movementY : e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
-    yaw -= dx * 0.0025;
-    pitch = THREE.MathUtils.clamp(pitch - dy * 0.0025, -1.45, 1.45);
+    look.yaw -= dx * 0.0025;
+    look.pitch = THREE.MathUtils.clamp(look.pitch - dy * 0.0025, -1.45, 1.45);
+    look.freeUntil = performance.now() + 1500;
   });
 }
 
@@ -67,13 +73,14 @@ export function setMode(m) {
   cancelAnim();
   const prev = mode;
   mode = m;
+  if (prev === 'walk') driver.leave();
   if (m === 'orbit') {
     document.exitPointerLock?.();
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
     if (prev === 'walk') {
       // rise up behind the walker so the transition reads as "zooming out"
-      const target = camera.position.clone().addScaledVector(dir.setY(0).normalize(), 20);
+      const target = walker.clone().addScaledVector(dir.setY(0).normalize(), 20);
       target.y = surfaceAt(target.x, target.z);
       flyTo(target, 160, 1400, 0.9);
     } else {
@@ -88,8 +95,8 @@ export function setMode(m) {
       // drop in at the orbit target, facing the same way the camera looked
       const t = orbit.target.clone();
       const dir = t.clone().sub(camera.position).setY(0).normalize();
-      yaw = Math.atan2(-dir.x, -dir.z);
-      pitch = m === 'fly' ? -0.25 : 0;
+      look.yaw = Math.atan2(-dir.x, -dir.z);
+      look.pitch = m === 'fly' ? -0.25 : 0;
       if (m === 'walk') {
         const spot = freeSpot(t.x, t.z);
         let ax = spot.x - t.x, az = spot.z - t.z;
@@ -100,31 +107,29 @@ export function setMode(m) {
           for (let k = 0; k < 10 && !blocked(spot.x + ax * 1.5, spot.z + az * 1.5, 1); k++) {
             spot.x += ax * 1.5; spot.z += az * 1.5;
           }
-          yaw = Math.atan2(ax, az);
-          pitch = 0.12;
+          look.yaw = Math.atan2(ax, az);
         }
-        camera.position.set(spot.x, surfaceAt(spot.x, spot.z) + EYE, spot.z);
+        driver.enter(spot.x, spot.z, look.yaw);
       } else {
         camera.position.copy(t).add(new THREE.Vector3(0, 60, 0)).addScaledVector(dir, -80);
       }
     } else {
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
-      yaw = e.y; pitch = e.x;
+      look.yaw = e.y; look.pitch = e.x;
       if (m === 'walk') {
         const spot = freeSpot(camera.position.x, camera.position.z);
-        camera.position.set(spot.x, surfaceAt(spot.x, spot.z) + EYE, spot.z);
+        driver.enter(spot.x, spot.z, look.yaw);
       } else {
         camera.position.y += 35; // take off: above the roofs, looking slightly down
-        pitch = -0.3;
+        look.pitch = -0.3;
       }
     }
-    eyeY = camera.position.y;
   }
   listeners.forEach(f => f(m));
 }
 
 /** Nearest point that is not inside a building or lake (spiral search). */
-function freeSpot(x, z) {
+export function freeSpot(x, z) {
   for (let r = 0; r < 200; r += 3) {
     for (let a = 0; a < 6.28; a += r ? 3 / r : 7) {
       const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
@@ -134,7 +139,7 @@ function freeSpot(x, z) {
   return { x, z };
 }
 
-function blocked(x, z, R = 0.45) {
+export function blocked(x, z, R = 0.45) {
   if (waterAt(x, z) !== null) return true;
   for (const f of footprints) {
     if (x < f.b[0] - R || x > f.b[2] + R || z < f.b[1] - R || z > f.b[3] + R) continue;
@@ -183,21 +188,10 @@ export function updateControls(dt) {
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const side = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   const fast = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
-
   if (mode === 'walk') {
-    const speed = (fast ? 9 : 4) * dt;
-    const sx = -Math.sin(yaw), sz = -Math.cos(yaw);
-    let dx = (sx * fwd + -sz * side) * speed;
-    let dz = (sz * fwd + sx * side) * speed;
-    const p = camera.position;
-    // slide along walls: try each axis separately
-    if (dx && !blocked(p.x + dx, p.z)) p.x += dx;
-    if (dz && !blocked(p.x, p.z + dz)) p.z += dz;
-    const target = surfaceAt(p.x, p.z) + EYE + (fwd || side ? Math.sin(performance.now() / 140) * 0.03 : 0);
-    eyeY += (target - eyeY) * Math.min(1, dt * 12);
-    p.y = eyeY;
+    driver.update(dt, { fwd, side, fast, brake: keys.has('Space') });
   } else {
+    camera.quaternion.setFromEuler(new THREE.Euler(look.pitch, look.yaw, 0, 'YXZ'));
     const speed = (fast ? 140 : 40) * dt;
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -222,13 +216,11 @@ export function chase(target, heading, back, up, dt) {
 
 export function getOrbit() { return orbit; }
 
-/** Put the walker at (x, z) looking along (dx, dz) — used by "Walk this route". */
+/** Put the visitor at (x, z) looking along (dx, dz) — used by "Walk this route". */
 export function placeWalker(x, z, dx, dz) {
   if (mode !== 'walk') { orbit.target.set(x, surfaceAt(x, z), z); setMode('walk'); }
-  camera.position.set(x, surfaceAt(x, z) + EYE, z);
-  eyeY = camera.position.y;
-  yaw = Math.atan2(-dx, -dz);
-  pitch = -0.05;
+  look.yaw = Math.atan2(-dx, -dz);
+  driver.enter(x, z, look.yaw);
 }
 
 /** On-screen buttons (touch devices) feed the same key set as the keyboard. */

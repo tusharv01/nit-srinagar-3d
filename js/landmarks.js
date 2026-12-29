@@ -13,6 +13,8 @@ import { decks } from './terrain.js';
 import { rubble } from './campusstyle.js';
 import { orientedBox, pointInRing } from './geo.js';
 import { setFocus } from './focus.js';
+import { buildYard } from './yard.js';
+import { buildRails, onPath, rails } from './rails.js';
 
 /** Lets a material glow in its own final colour (snow and instance tints included): floodlight without real lamps. Set by emissiveIntensity. */
 export function selfLit(mat) {
@@ -160,7 +162,13 @@ function fenceTexture() {
   }, true);
 }
 
-function buildStadium(area, scene) {
+let fenceSet;
+const fenceMats = () => fenceSet ??= {
+  fenceMat: new THREE.MeshStandardMaterial({ map: fenceTexture(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.4 }),
+  postMat: new THREE.MeshStandardMaterial({ color: 0x24392c, roughness: 0.6, metalness: 0.5 }),
+};
+
+function buildStadium(area, data, scene) {
   const ob = orientedBox(area.p);
   const Rout = ob.wid / 2, S = Math.max(0, (ob.len - ob.wid) / 2), Rin = Rout - TRACK_W;
   const frame = frameOf(ob.cx, ob.cz, ob.ang);
@@ -214,14 +222,14 @@ function buildStadium(area, scene) {
   }
 
   // chain-link fence round the apron, with openings at both ends
-  const fence = fenceTexture();
-  const fenceMat = new THREE.MeshStandardMaterial({ map: fence, alphaTest: 0.35, transparent: false, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.4 });
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x24392c, roughness: 0.6, metalness: 0.5 });
+  const { fenceMat, postMat } = fenceMats();
   const fenceH = 2.6, fr = stadiumRing(S, Rout + 5, 30, 30), posts = [], fpos = [], fuv = [], fidx = [];
   for (let i = 0; i < fr.length; i++) {
     const [u, v] = fr[i], [u2, v2] = fr[(i + 1) % fr.length];
     if (Math.abs(v) < 6 && Math.abs(u) > S) continue; // gateways at the two ends
     const [ax, az] = frame.to(u, v), [bx, bz] = frame.to(u2, v2);
+    if (onPath(data, [ax, az], [bx, bz])) continue;
+    rails.push({ a: [ax, az], b: [bx, bz] });
     const len = Math.hypot(bx - ax, bz - az), k = fpos.length / 3;
     fpos.push(ax, y, az, bx, y, bz, ax, y + fenceH, az, bx, y + fenceH, bz);
     fuv.push(0, 0, len / 0.6, 0, 0, fenceH / 0.6, len / 0.6, fenceH / 0.6);
@@ -513,8 +521,12 @@ function netTexture() {
 }
 
 /** Court positions inside one OSM court block: [{x, z, ang}] */
-function layoutCourts(poly, spec) {
+function layoutCourts(poly, spec, count) {
   const ob = orientedBox(poly);
+  if (count) { // a known number of courts, end to end
+    const fr = frameOf(ob.cx, ob.cz, ob.ang), k = Math.min(1, (ob.len / count - 1.6) / spec.L, (ob.wid - 1.4) / spec.W);
+    return Array.from({ length: count }, (_, i) => { const [x, z] = fr.to((i + 0.5) / count * ob.len - ob.len / 2, 0); return { x, z, ang: ob.ang, k }; });
+  }
   const tries = [];
   for (const [ang, Lav, Wav] of [[ob.ang, ob.len, ob.wid], [ob.ang + Math.PI / 2, ob.wid, ob.len]]) {
     const ns = Math.abs(Math.sin(ang)); // 1 when the court's long axis runs north-south
@@ -543,7 +555,7 @@ function buildCourts(data, scene) {
   const boardMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.4 });
   const ringMat = new THREE.MeshStandardMaterial({ color: 0xd8572a, roughness: 0.5, metalness: 0.4 });
   const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.6 });
-  const posts = [], boards = [], rings = [], nets = [], tapes = [];
+  const posts = [], boards = [], rings = [], nets = [], tapes = [], blocks = [];
   for (const a of data.areas) {
     if (a.k !== 'pitch') continue;
     const kind = (a.sport || '').split(';')[0];
@@ -552,7 +564,9 @@ function buildCourts(data, scene) {
     if (!full || !data.campus) continue;
     const ob = orientedBox(a.p);
     if (!pointInRing(ob.cx, ob.cz, data.campus)) continue;
-    for (const [nth, ct] of layoutCourts(a.p, full).entries()) {
+    const courts = layoutCourts(a.p, full, a.rows);
+    if (courts.length && a.rail !== false) blocks.push({ p: a.p, out: courts[0].k ? 1.4 : 0.3 }); // small blocks: clear of the concrete
+    for (const [nth, ct] of courts.entries()) {
       const k = ct.k ?? 1, bare = !!ct.k, spec = { L: full.L * k, W: full.W * k }, key = kind + bare, mg = bare ? 0.8 : MARGIN;
       const tex = texCache[key] ??= addSnow(new THREE.MeshStandardMaterial({ map: courtTexture(kind, mg, bare), roughness: bare ? 0.92 : 0.75 }), 0.5, 1.6); // to > 1: swept for play, lines show through the snow
       const L = spec.L + 2 * mg * k, W = spec.W + 2 * mg * k;
@@ -594,6 +608,7 @@ function buildCourts(data, scene) {
       }
     }
   }
+  buildRails(data, scene, blocks, fenceMats());
   for (const [list, mat] of [[posts, postMat], [boards, boardMat], [rings, ringMat], [nets, netMat], [tapes, tapeMat]]) {
     if (!list.length) continue;
     const mesh = new THREE.Mesh(mergeGeometries(list), mat);
@@ -696,7 +711,7 @@ function buildCricket(data, scene) {
 // ---------- amphitheatre ----------
 // Seen on the imagery: a circle of about 16.6 m, one half pale steps, the other a brown floor. TIERS and RISE are assumed.
 const TIERS = 4, RISE = 0.38, PIT = 2.9;
-/** Seats for the audience (life.js): [{x, y, z, h}], h = heading towards the stage. Filled by buildAmphitheatre. */
+/** Places to sit (life.js): [{x, y, z, h}], h = heading. Filled by buildAmphitheatre and buildYard (yard: chairs in the canteen yard). */
 export const seats = [];
 export const stage = { on: false, x: 0, y: 0, z: 0, h: 0 };
 
@@ -743,8 +758,8 @@ function buildAmphitheatre(a, scene) {
     for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? dark : light; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 5, 1 + Math.random() * 3); }
   }, true);
 
-  // steps: cast concrete with a paler nosing, two aisles with half steps
-  const conc = mesh(), tread = C('#a29a88'), riser = C('#857d6d'), nose = C('#bdb5a2');
+  // steps: brown stone with a paler nosing, two aisles with half steps
+  const conc = mesh(), tread = C('#94795f'), riser = C('#6f5846'), nose = C('#b59c80');
   block(conc, 0, PIT + 0.02, A0, A1, y - deep, y + 0.02, tread, riser);
   for (let i = 0; i < TIERS; i++) {
     const r0 = PIT + i * step, h = y + (i + 1) * RISE;
@@ -767,17 +782,17 @@ function buildAmphitheatre(a, scene) {
   const stoneMat = addSnow(new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95, side: THREE.DoubleSide }), 0.6, 0.95);
   add(cope, addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), 0.5, 0.95));
 
-  // open floor on the other half: brick-brown pavers laid in rings, inside a stone kerb
+  // open floor on the other half: pale pavers laid in rings, inside a stone kerb
   const floor = mesh(), kerb = mesh();
   block(floor, 0, R, A1, A1 + Math.PI, y - deep, y, white, white);
   const fl = canvasTex(1024, 1024, (g, w) => {
     const k = w / 2 / R;
-    g.fillStyle = '#7d624c'; g.fillRect(0, 0, w, w);
+    g.fillStyle = '#8d8779'; g.fillRect(0, 0, w, w);
     g.translate(w / 2, w / 2);
     for (let r = 0.15; r < R; r += 0.24) {
       const n = Math.max(4, Math.round(6.283 * r / 0.42)), off = Math.random();
       for (let i = 0; i < n; i++) {
-        g.fillStyle = `hsl(${16 + Math.random() * 10},${26 + Math.random() * 10}%,${40 + Math.random() * 11}%)`;
+        g.fillStyle = `hsl(${36 + Math.random() * 12},${9 + Math.random() * 8}%,${62 + Math.random() * 11}%)`;
         const t0 = (i + off) / n * 6.283 + 0.02 / r, t1 = (i + 1 + off) / n * 6.283 - 0.02 / r;
         g.beginPath(); g.arc(0, 0, r * k, t0, t1); g.arc(0, 0, (r + 0.21) * k, t1, t0, true); g.fill();
       }
@@ -880,7 +895,8 @@ export function updateFlag(dt) {
 export function buildLandmarks(data, scene) {
   for (const f of data.flags || []) buildFlag(f, scene);
   if (data.amphi) buildAmphitheatre(data.amphi, scene);
-  for (const a of data.areas) if (a.k === 'track') buildStadium(a, scene);
+  if (data.yard) buildYard(data.yard, scene, { seats, night, selfLit });
+  for (const a of data.areas) if (a.k === 'track') buildStadium(a, data, scene);
   buildCourts(data, scene);
   buildCricket(data, scene);
   for (const g of data.gates || []) buildGate(g, scene);

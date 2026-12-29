@@ -5,11 +5,12 @@
 //  - modern: jeans with T-shirts, shirts and kurtis; padded jackets, beanies and mufflers in winter
 // Every garment is one instanced mesh; dress() decides who wears what in a season and sets the colours.
 import * as THREE from 'three';
+import { Pack } from './crowd.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SEG = 16;
-const oval = (rt, rb, h, y, open = false) => new THREE.CylinderGeometry(rt, rb, h, SEG, 1, open).scale(1, 1, 0.62).translate(0, y, 0);
-const shoulders = (r, y) => new THREE.SphereGeometry(r, SEG, 5, 0, 6.3, 0, 1.6).scale(1.06, 0.42, 0.66).translate(0, y, 0);
+export const oval = (rt, rb, h, y, open = false) => new THREE.CylinderGeometry(rt, rb, h, SEG, 1, open).scale(1, 1, 0.62).translate(0, y, 0);
+export const shoulders = (r, y) => new THREE.SphereGeometry(r, SEG, 5, 0, 6.3, 0, 1.6).scale(1.06, 0.42, 0.66).translate(0, y, 0);
 const wrap = (rt, rb, h, y, gap) => new THREE.CylinderGeometry(rt, rb, h, SEG, 1, true, gap / 2, Math.PI * 2 - gap).scale(1, 1, 0.68).translate(0, y, 0); // open at the front
 const limb = (r0, r1, len) => new THREE.CylinderGeometry(r0, r1, len, 8).translate(0, -len / 2, 0); // pivots at its top
 
@@ -21,7 +22,7 @@ function paint(geo, hex) { // vertex colour, multiplied by the garment's own col
 }
 
 /** Tilla / aari needlework: a worked neckline and placket, and a border of buta (paisley) round the hem. */
-function needlework() {
+export function needlework() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
   const g = c.getContext('2d');
   g.strokeStyle = g.fillStyle = '#fff'; g.lineCap = 'round';
@@ -50,7 +51,7 @@ function needlework() {
 }
 
 /** Kangri: clay pot in woven willow, with a hoop handle; hangs from the hand (its top is at y = 0). */
-function kangri() {
+export function kangri() {
   const pot = new THREE.LatheGeometry([[0.055, -0.33], [0.1, -0.27], [0.115, -0.2], [0.085, -0.14], [0.1, -0.11]].map(([r, y]) => new THREE.Vector2(r, y)), 12);
   const out = [paint(pot, 0xa9753d)];
   for (const [r, y, c] of [[0.108, -0.25, 0x6e4522], [0.117, -0.2, 0xc98f4c], [0.094, -0.155, 0x6e4522], [0.1, -0.11, 0x8d5426]]) out.push(paint(new THREE.TorusGeometry(r, 0.009, 5, 14).rotateX(Math.PI / 2).translate(0, y, 0), c));
@@ -62,7 +63,7 @@ const jean = () => mergeGeometries([ // straight trousers, light trainers
   paint(new THREE.CylinderGeometry(0.088, 0.062, 0.8, 8).translate(0, -0.4, 0), 0xffffff),
   paint(new THREE.BoxGeometry(0.084, 0.06, 0.22).translate(0, -0.845, 0.045), 0xe9e9e6)]);
 /** Padded jacket: quilted rings. */
-function puffer() {
+export function puffer() {
   const pts = [[0.17, 0.82]];
   for (let i = 0; i < 5; i++) { const y = 0.86 + i * 0.112; pts.push([0.2, y], [0.232, y + 0.03], [0.236, y + 0.07], [0.205, y + 0.108]); }
   pts.push([0.15, 1.46], [0.085, 1.5], [0.09, 1.56], [0.07, 1.565]);
@@ -72,12 +73,12 @@ const leg = () => mergeGeometries([ // loose shalwar gathered at the ankle, dark
   paint(new THREE.CylinderGeometry(0.1, 0.085, 0.72, 8).translate(0, -0.36, 0), 0xffffff),
   paint(new THREE.CylinderGeometry(0.085, 0.055, 0.1, 8).translate(0, -0.77, 0), 0xffffff),
   paint(new THREE.BoxGeometry(0.078, 0.055, 0.21).translate(0, -0.86, 0.045), 0x2a1d14)]);
-const hood = () => mergeGeometries([ // headscarf: round the face, then draped over the shoulders
+export const hood = () => mergeGeometries([ // headscarf: round the face, then draped over the shoulders
   new THREE.SphereGeometry(0.132, 16, 10, 0, Math.PI * 2, 0.88, Math.PI - 0.88).rotateX(Math.PI / 2).scale(0.92, 1.14, 1).translate(0, 1.625, -0.01),
   oval(0.085, 0.12, 0.12, 1.5), shoulders(0.236, 1.412), oval(0.25, 0.256, 0.06, 1.388), // round the neck and over the shoulders
   new THREE.CylinderGeometry(0.095, 0.14, 0.42, 10).scale(1, 1, 0.3).rotateX(0.1).translate(0, 1.32, -0.135), // the end hanging down the back
   new THREE.CylinderGeometry(0.045, 0.06, 0.34, 8).scale(1, 1, 0.4).rotateX(-0.12).translate(0.075, 1.31, 0.148)]);
-const HAIR = () => new THREE.SphereGeometry(0.12, 12, 7, 0, 6.3, 0, 1.75).scale(0.95, 1.05, 1.04).rotateX(-0.4).translate(0, 1.645, -0.012);
+export const HAIR = () => new THREE.SphereGeometry(0.12, 12, 7, 0, 6.3, 0, 1.75).scale(0.95, 1.05, 1.04).rotateX(-0.4).translate(0, 1.645, -0.012);
 
 const WOOL_M = [0x5a4632, 0x3f434a, 0x7b6a55, 0x2c3a4a, 0x4d4038, 0x4d5a45, 0x6a665f];
 const WOOL_W = [0x74202f, 0x1f2f5a, 0x1d4b3b, 0x552449, 0x252127, 0x8d3d24, 0x17525c, 0x8f641d];
@@ -93,7 +94,7 @@ const JEANS = [0x2b3a55, 0x3e5478, 0x23262d, 0x1f2430, 0x6b6558];
 const ZARI = [0xe8bd58, 0xe8bd58, 0xe4e7ea, 0xf4e7c4];
 const SKIN = [0xd3a37e, 0xc99873, 0xdfb692, 0xb9835c], BAG = [0x24272e, 0x35507a, 0x6e2d2d, 0x4b5a3c];
 
-/** Builds the garments for `n` people. Returns {name: InstancedMesh}. */
+/** Builds the garments for `n` people. Returns {name: Pack}. */
 export function wardrobe(n, group) {
   const cloth = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
   const mixed = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
@@ -101,12 +102,11 @@ export function wardrobe(n, group) {
   const ember = new THREE.MeshBasicMaterial({ color: 0xff6a1c });
   const parts = {};
   const part = (key, geo, mat = cloth) => {
-    const m = parts[key] = new THREE.InstancedMesh(geo, mat, n);
-    m.frustumCulled = false;
+    const m = new THREE.InstancedMesh(geo, mat, n);
+    parts[key] = new Pack(m, n);
     // drawn just after the lamps' light pools, which would otherwise glow through people's legs on sloping ground
     mat.transparent = true;
     m.renderOrder = -4;
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(m);
   };
   part('pheran', mergeGeometries([oval(0.21, 0.36, 1.0, 0.93), shoulders(0.2, 1.42)]));

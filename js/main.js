@@ -4,11 +4,14 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { initTerrain, buildTerrain, setTerrainSeason } from './terrain.js';
-import { buildWorld, setWorldSeason, setWet, setNight, updateLOD, updateFountains } from './world.js';
+import { FinishPass, installFinish } from './post.js';
+import { initTerrain, buildTerrain, setTerrainSeason, groundInfo, heightAt, updateWater } from './terrain.js';
+import { buildWorld, setWorldSeason, setWet, setNight, updateLOD, updateFountains, quality } from './world.js';
+import { updateForest, wind } from './trees.js';
+import { buildGrass, setGrassSeason, updateGrass } from './grass.js';
 import { buildLandmarks, updateFlag, setLandmarksNight, updateLandmarks } from './landmarks.js';
 import { initControls, updateControls, getMode, getOrbit } from './controls.js';
+import { avatar, initAvatar, setAvatarNight } from './avatar.js';
 import { initUI, updateUI, hint } from './ui.js';
 import { KINDS, weather, createRain, setRain, updateWeather, fetchWeather, campusNow } from './weather.js';
 import { initRide, updateRide } from './ride.js';
@@ -26,14 +29,15 @@ const frame = () => new Promise(r => setTimeout(r, 16)); // yield so the progres
 // ---- quality tier: phones/tablets get fewer pixels, smaller shadow map, no bloom, less snow ----
 const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 const Q = MOBILE
-  ? { ratio: Math.min(devicePixelRatio, 1.25), shadow: 2048, bloom: false, flakes: 2500, drops: 1800, groundTex: 2048, life: 0.5 }
-  : { ratio: Math.min(devicePixelRatio, 1.75), shadow: 4096, bloom: true, flakes: 7000, drops: 5000, groundTex: 4096, life: 1 };
+  ? { ratio: Math.min(devicePixelRatio, 1.25), shadow: 2048, bloom: false, flakes: 2500, drops: 1800, groundTex: 2048, life: 0.5, grass: 7000 }
+  : { ratio: Math.min(devicePixelRatio, 1.75), shadow: 4096, bloom: true, flakes: 7000, drops: 5000, groundTex: 4096, life: 1, grass: 24000 };
 document.body.classList.toggle('touch', matchMedia('(pointer: coarse)').matches);
 
 const renderer = new THREE.WebGLRenderer({ antialias: !Q.bloom, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Q.ratio);
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+installFinish();
+renderer.toneMapping = THREE.CustomToneMapping; // ACES film curve plus our colour finish (post.js)
 renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -46,10 +50,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 60000);
 scene.fog = new THREE.Fog(0xbfd3e0, 1800, 13000);
 
-// ---- post-processing: bloom makes lit windows and lamps glow (desktop only) ----
-let composer = null, bloom = null;
+// ---- post-processing, desktop only: bloom makes lit windows and lamps glow; post.js adds contact shadows, haze and light shafts ----
+let composer = null, bloom = null, finish = null;
 if (Q.bloom) {
-  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(innerWidth, innerHeight) });
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(Q.ratio);
   composer.addPass(new RenderPass(scene, camera));
@@ -57,7 +61,8 @@ if (Q.bloom) {
   // (In daylight the sky and white walls are far brighter than any threshold and would wash the scene out.)
   bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.5, 0.45, 1.05);
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  finish = new FinishPass(camera);
+  composer.addPass(finish);
 }
 
 // ---- sky & sun ----
@@ -73,9 +78,10 @@ su.uCloudLit = { value: new THREE.Color() };
 su.uCloudDark = { value: new THREE.Color() };
 su.uGrey = { value: 0 };      // 1 = flat overcast or fog
 su.uGreyCol = { value: new THREE.Color() };
+su.uTone = { value: new THREE.Color(1, 1, 1) }; // the model bleaches the sky when the sun is high; this keeps it blue
 sky.material.fragmentShader = sky.material.fragmentShader
   .replace('void main() {', `uniform float uNight, uTime, uCover, uGrey;
-    uniform vec3 uCloudLit, uCloudDark, uGreyCol;
+    uniform vec3 uCloudLit, uCloudDark, uGreyCol, uTone;
     float cHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float cNoise(vec2 p) {
       vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -89,7 +95,7 @@ sky.material.fragmentShader = sky.material.fragmentShader
     float h = fract( sin( dot( cell, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
     float star = step( 0.9982, h ) * smoothstep( 0.45, 0.05, length( fract( nd * 170.0 ) - 0.5 ) ) * smoothstep( 0.05, 0.3, nd.y );
     vec3 nightSky = mix( vec3( 0.10, 0.15, 0.26 ), vec3( 0.02, 0.035, 0.09 ), smoothstep( 0.0, 0.5, nd.y ) );
-    vec3 skyCol = retColor + uNight * ( nightSky + star * 1.6 );
+    vec3 skyCol = retColor * mix( vec3( 1.0 ), uTone, 0.55 + 0.45 * smoothstep( 0.0, 0.35, nd.y ) ) + uNight * ( nightSky + star * 1.6 );
     if ( nd.y > 0.01 ) { // drifting cumulus on a flat layer overhead, thinning out into the haze at the horizon
       vec2 q = nd.xz / ( nd.y + 0.16 ) * 1.5 + uTime * vec2( 0.006, 0.0025 );
       float d = cFbm( q ), body = smoothstep( uCover, uCover + 0.2, d );
@@ -103,11 +109,18 @@ scene.add(sky);
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(Q.shadow, Q.shadow);
-const S = MOBILE ? 300 : 420;
-Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 3000 });
-sun.shadow.camera.updateProjectionMatrix();
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.6;
+let S = 0;
+/** The shadow map covers `half` metres each way: the whole campus from above, less but sharper at street level. */
+function shadowSpan(half) {
+  if (half === S) return;
+  S = half;
+  Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 10, far: 3000 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.6 * S / 420;
+  dirtyShadows();
+}
+shadowSpan(MOBILE ? 300 : 420);
+sun.shadow.bias = -0.0003;
 sun.shadow.radius = 3;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x5b5a48, 0.9);
@@ -149,9 +162,9 @@ function updateSun(rebuildEnv = true) {
 
   const day = THREE.MathUtils.smoothstep(el, -0.08, 0.25);
   const warm = 1 - THREE.MathUtils.smoothstep(el, 0.02, 0.4);
-  sun.intensity = (winter ? 2.3 : 2.8) * day * W.sun;
+  sun.intensity = (winter ? 2.7 : 3.5) * day * W.sun;
   sun.color.setRGB(1, 1 - warm * 0.35, 1 - warm * 0.6);
-  hemi.intensity = (0.45 + 0.5 * day) * W.ambient;
+  hemi.intensity = (0.45 + 0.42 * day) * W.ambient;
   hemi.color.set(0x7f9bd6).lerp(DAY_SKY, day);
   hemi.groundColor.set(winter ? 0x9aa3ad : 0x5b5a48); // snow bounces cool light back up
   renderer.toneMappingExposure = 0.42 + (winter ? 0.2 : 0.14) * day;
@@ -167,10 +180,19 @@ function updateSun(rebuildEnv = true) {
   setRain(weather.kind === 'rain', day);
   moon.intensity = 0.9 * (1 - day);
   su.uNight.value = 1 - day;
+  { const k = THREE.MathUtils.smoothstep(el, 0.15, 0.7); su.uTone.value.setRGB(1 - 0.62 * k, 1 - 0.42 * k, 1 - 0.1 * k); }
   su.uCover.value = weather.cover ?? W.cover ?? { spring: 0.44, summer: 0.47, autumn: 0.5, winter: 0.38, dry: 0.44 }[season];
   su.uCloudLit.value.setRGB(1, 1 - warm * 0.22, 1 - warm * 0.42).multiplyScalar(0.06 + 1.5 * day);
   su.uCloudDark.value.setRGB(0.62 - warm * 0.05, 0.67 - warm * 0.16, 0.76 - warm * 0.2).multiplyScalar(0.05 + 1.1 * day);
   setLifeNight(n, weather.kind === 'rain');
+  setAvatarNight(n);
+  wind.force.value = weather.kind === 'rain' ? 2 : weather.kind === 'fog' ? 0.4 : 1;
+  if (finish) {
+    const L = finish.look, dim = (1 - 0.8 * W.grey) * day;
+    L.sunDir.value.copy(sunDir); L.sunCol.value.copy(sun.color).multiplyScalar(0.55 * dim * (0.5 + warm));
+    L.hazeCol.value.copy(scene.fog.color).multiplyScalar(0.95); L.haze.value = weather.kind === 'fog' ? 0 : (winter ? 0.0006 : 0.00042) * (1 + warm * 0.9);
+    L.shafts.value = dim * (0.35 + 1.3 * warm) * (el > -0.03 ? 1 : 0); L.ao.value = 0.95;
+  }
   setPlayersSky(n, weather.kind === 'rain');
   if (bloom) { bloom.strength = 0.5 * n; bloom.enabled = n > 0.1; }
   dirtyShadows();
@@ -182,16 +204,16 @@ function updateSun(rebuildEnv = true) {
     envRT = pmrem.fromScene(skyScene);
     scene.environment = envRT.texture;
       }
-  scene.environmentIntensity = (0.2 + 0.5 * day) * (1 - 0.45 * W.grey);
+  scene.environmentIntensity = (0.2 + 0.38 * day) * (1 - 0.45 * W.grey);
   const mins = Math.round(hour * 60), hh = Math.floor(mins / 60), mm = mins % 60;
   $('clock').textContent = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'} · ${season === 'dry' ? 'Winter' : season[0].toUpperCase() + season.slice(1)}${live ? ` · ${live}` : ''}`;
 }
 
 function setSeason(s) {
   season = s;
-  lodT = 1; // swap leafy and bare trees on the next frame
   setTerrainSeason(s);
   setWorldSeason(s);
+  setGrassSeason(s);
   setLifeSeason(s);
   setPlayersSeason(s);
   $('season').value = s;
@@ -238,10 +260,14 @@ async function goLive() {
 }
 
 // ---- adaptive resolution: keep ~50 fps by trading pixels, never below 0.75x ----
-let ratio = Q.ratio, slow = 0, fast = 0;
+// If even the lowest setting is no faster, pixels are not the problem (a 30 fps screen or battery saver): go back to sharp.
+let ratio = Q.ratio, slow = 0, fast = 0, pace = 0, paceFull = 0, locked = false;
 function adapt(dt) {
+  if (locked) return;
+  pace += (dt - pace) * 0.05;
   if (dt > 1 / 40) { slow++; fast = 0; } else if (dt < 1 / 58) { fast++; slow = 0; }
-  if (slow > 40 && ratio > 0.75) { ratio = Math.max(0.75, ratio - 0.15); applyRatio(); slow = 0; }
+  if (slow > 40 && ratio > 0.75) { if (ratio === Q.ratio) paceFull = pace; ratio = Math.max(0.75, ratio - 0.15); applyRatio(); slow = 0; }
+  else if (slow > 80 && pace > paceFull * 0.88) { ratio = Q.ratio; locked = true; applyRatio(); }
   if (fast > 240 && ratio < Q.ratio) { ratio = Math.min(Q.ratio, ratio + 0.1); applyRatio(); fast = 0; }
 }
 function applyRatio() {
@@ -261,9 +287,11 @@ async function boot() {
   progress(30, 'Shaping the valley…');
   await frame();
   buildTerrain(scene, renderer, Q.groundTex);
+  buildGrass(scene, groundInfo(), Q.grass, true);
   performance.mark('terrain');
   progress(55, 'Raising buildings…');
   await frame();
+  quality.low = MOBILE;
   buildWorld(data, scene, renderer);
   buildLandmarks(data, scene);
   buildLife(data, scene, Q.life);
@@ -275,6 +303,7 @@ async function boot() {
   await frame();
 
   initControls(camera, renderer.domElement);
+  initAvatar(data, scene, camera);
   initUI({ data, scene, camera, renderer });
   initRide(scene);
   initView({ data, camera, renderer, draw });
@@ -297,7 +326,7 @@ async function boot() {
   setTimeout(() => $('loader').classList.add('done'), 250);
   renderer.setAnimationLoop(loop);
   maybeOpening();
-  if (new URLSearchParams(location.search).has('debug')) window.campus3d = { THREE, renderer, scene, camera, loop, get ratio() { return ratio; } }; // ?debug: inspect from the console
+  if (new URLSearchParams(location.search).has('debug')) window.campus3d = { THREE, renderer, scene, camera, loop, draw, finish, get ratio() { return ratio; } }; // ?debug: inspect from the console
 }
 
 const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
@@ -310,6 +339,7 @@ function loop() {
   updateControls(dt);
   // shadow frustum follows what the user is looking at; snapped to texels to avoid shimmering
   const orbit = getOrbit();
+  shadowSpan(MOBILE ? (orbit.enabled ? 300 : 170) : orbit.enabled ? 420 : camera.position.y < 45 ? 190 : 420);
   focus.copy(orbit.enabled ? orbit.target : camera.position);
   const texel = (2 * S) / sun.shadow.mapSize.x, snap = texel * Math.ceil(20 / texel); // move in ~20 m steps
   focus.x = Math.round(focus.x / snap) * snap;
@@ -319,11 +349,14 @@ function loop() {
   sun.target.position.copy(focus);
   sun.position.copy(focus).addScaledVector(sunDir, 1500);
   if ((lodT += dt) > 0.25) { lodT = 0; if (updateLOD(camera.position)) dirtyShadows(); }
+  updateForest(dt, camera);
+  updateGrass(camera, heightAt(camera.position.x, camera.position.z));
+  updateWater(dt, camera.position.y);
   updateSnow(dt, camera);
   updateWeather(dt, camera, scene.fog, getMode() === 'orbit' ? camera.position.distanceTo(orbit.target) : 0);
   updateFountains(dt);
   su.uTime.value += dt;
-  updateLife(dt, camera, getMode() === 'walk');
+  updateLife(dt, camera, avatar.visitor);
   updatePlayers(dt, camera);
   updateFlag(dt);
   updateView();

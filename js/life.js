@@ -3,7 +3,9 @@
 // couple of dozen draw calls, and moving things use a soft blob instead of a real shadow (real shadows are only redrawn
 // when the sun or the buildings change).
 import * as THREE from 'three';
+import { Pack, sight } from './crowd.js';
 import { seats, stage } from './landmarks.js';
+import { counters } from './campusstyle.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceAt } from './terrain.js';
 import { addSnow, footprints } from './world.js';
@@ -19,7 +21,7 @@ const PAINT = [0xf4f4f2, 0xf4f4f2, 0xd9dcdf, 0x9aa1a8, 0x3a3e44, 0xa3262b, 0x274
 const people = [], cars = [];
 let guitar = null, wet = false;
 const wide = new Set(); // graph edges that are roads rather than footpaths
-let group, blob, carMesh, carBlob, parked, adj = [], node = [], roadAdj = [], parts = {}, season = 'winter', nightness = 0;
+let group, blob, carMesh, carBlob, parked, adj = [], node = [], roadAdj = [], parts = {}, season = 'winter', nightness = 0, seen;
 
 export function tint(geo, hex) {
   const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
@@ -29,7 +31,7 @@ export function tint(geo, hex) {
 }
 
 /** A hatchback, nose towards +Z. Body panels are white so each car's own colour tints them. */
-function carGeometry() {
+export function carGeometry(wheels = true) {
   const prof = (pts, w) => {
     const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)));
     return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(-Math.PI / 2);
@@ -46,7 +48,7 @@ function carGeometry() {
     out.push(tint(new THREE.BoxGeometry(0.34, 0.14, 0.06).translate(s * 0.6, 0.68, 1.87), 0xfff3d0));
     out.push(tint(new THREE.BoxGeometry(0.26, 0.18, 0.06).translate(s * 0.66, 0.78, -1.88), 0x8f1518));
     out.push(tint(new THREE.BoxGeometry(0.16, 0.11, 0.1).translate(s * 0.9, 0.98, 0.72), 0x2a2d31));
-    for (const z of [-1.18, 1.2]) {
+    if (wheels) for (const z of [-1.18, 1.2]) {
       out.push(tint(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 14).rotateZ(Math.PI / 2).translate(s * 0.75, 0.31, z), 0x17181a));
       out.push(tint(new THREE.CylinderGeometry(0.17, 0.17, 0.22, 10).rotateZ(Math.PI / 2).translate(s * 0.75, 0.31, z), 0xb9bdc1));
     }
@@ -120,7 +122,7 @@ function advance(m, A, dt) {
     if (m.s + left < L) {
       m.s += left;
       const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
-      const off = m.car || !wide.has(m.a + ',' + m.b) ? m.off : Math.sign(m.off) * (2 + Math.abs(m.off) * 0.4); // walkers keep to the road's edge
+      const off = m.car ? m.off + (m.aside ?? 0) : !wide.has(m.a + ',' + m.b) ? m.off : Math.sign(m.off) * (2 + Math.abs(m.off) * 0.4); // walkers keep to the road's edge
       const tx = a[0] + ux * m.s + uz * off, tz = a[1] + uz * m.s - ux * off; // +off = left-hand side, as in India
       const k = 1 - Math.exp(-dt * m.turn), px = m.x, pz = m.z;
       m.x += (tx - m.x) * k; m.z += (tz - m.z) * k;
@@ -158,7 +160,7 @@ export function buildLife(data, scene, scale = 1) {
     people.push(m);
     if (R() < 0.35 && i + 1 < nWalk) { people.push({ ...m, off: m.off + (m.off > 0 ? 0.75 : -0.75), mate: m }); i++; } // friends walk side by side
   }
-  for (const name of ['Fountain', 'Central Library', 'Primary Health Centre', 'Canteen', 'CSE and ECE Departments', 'Main Gate', 'Chenab Hostel', 'Jhelum Hostel', 'Girls Hostel', 'Cricket Ground']) {
+  for (const name of ['Fountain', 'Central Library', 'Primary Health Centre', 'Canteen', 'Shahid Shop', 'CSE and ECE Departments', 'Main Gate', 'Chenab Hostel', 'Jhelum Hostel', 'Girls Hostel', 'Cricket Ground']) {
     const p = data.pois.find(q => q.n === name);
     if (!p) continue;
     let best = -1, bd = 70;
@@ -176,11 +178,10 @@ export function buildLife(data, scene, scale = 1) {
       break;
     }
   }
-  // the amphitheatre: friends on the steps, one with a guitar in front of them
-  if (stage.on) {
-    people.push({ still: true, guitar: true, x: stage.x, z: stage.z, h: stage.h });
-    for (const s of seats) if (R() < 0.35 + 0.5 * scale) people.push({ still: true, sit: true, ...s });
-  }
+  // the amphitheatre: friends on the steps, one with a guitar in front of them; more over tea in the canteen yard
+  if (stage.on) people.push({ still: true, guitar: true, x: stage.x, z: stage.z, h: stage.h });
+  for (const s of seats) if (R() < (s.yard ? 0.2 : 0.35) + 0.5 * scale) people.push({ still: true, sit: true, ...s });
+  for (const c of counters) if (R() < 0.15 + 0.35 * scale) people.push({ still: true, ...c }); // customers at the shops
   people.sort(() => R() - 0.5); // so thinning the crowd at night takes some of everyone
   const N = people.length;
   cast(people, R);
@@ -189,7 +190,7 @@ export function buildLife(data, scene, scale = 1) {
   parts = wardrobe(N, group);
   dress(people, parts, season);
   const flatQuad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), bm = blobMaterial();
-  blob = new THREE.InstancedMesh(flatQuad, bm, N); blob.frustumCulled = false; group.add(blob);
+  const bmesh = new THREE.InstancedMesh(flatQuad, bm, N); blob = new Pack(bmesh, N, false); group.add(bmesh); seen = new Uint8Array(N);
 
   guitar = new THREE.Mesh(guitarGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }));
   guitar.visible = false; guitar.matrixAutoUpdate = false; group.add(guitar);
@@ -254,7 +255,28 @@ const M = new THREE.Matrix4(), L = new THREE.Matrix4(), P = new THREE.Vector3(),
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const WORN = ['pheran', 'needle', 'kurta', 'vest', 'shawl', 'head', 'hair', 'longHair', 'beard', 'hood', 'skullcap', 'karakul', 'bag', 'shirt', 'puffer', 'beanie', 'cap', 'muffler']; // garments that follow the body
 
-export function updateLife(dt, camera, walking) {
+/** Is a moving car at this spot (circle of radius r)? */
+export const carAt = (x, z, r) => cars.some(c => {
+  const a = x - c.x, b = z - c.z, s = Math.sin(c.h), k = Math.cos(c.h);
+  return Math.abs(a * k - b * s) < 0.85 + r && Math.abs(a * s + b * k) < 1.95 + r;
+});
+
+/** People step aside for the visitor, looking a second ahead of a vehicle. */
+function makeWay(p, me, dt) {
+  let tx = 0, tz = 0;
+  if (me && Math.abs(p.x - me.x) < 45 && Math.abs(p.z - me.z) < 45) {
+    const L2 = me.vx ** 2 + me.vz ** 2, k = L2 > 0.01 ? Math.max(0, Math.min(1.1, ((p.x - me.x) * me.vx + (p.z - me.z) * me.vz) / L2)) : 0;
+    let dx = p.x - me.x - me.vx * k, dz = p.z - me.z - me.vz * k, d = Math.hypot(dx, dz);
+    if (d < me.r) {
+      if (d < 0.05) { const v = Math.sqrt(L2) || 1; dx = me.vz / v || 1; dz = -me.vx / v; d = 1; tx = dx * me.r; tz = dz * me.r; } else { tx = dx / d * (me.r - d); tz = dz / d * (me.r - d); }
+    }
+  }
+  const e = Math.min(1, dt * (tx || tz ? 7 : 1.5));
+  p.dx = (p.dx ?? 0) + (tx - (p.dx ?? 0)) * e; p.dz = (p.dz ?? 0) + (tz - (p.dz ?? 0)) * e;
+}
+
+/** `me`: the visitor in Walk mode, {x, z, vx, vz, r}, or null. */
+export function updateLife(dt, camera, me) {
   if (!group) return;
   group.visible = camera.position.y < 900; // specks from higher up: skip the work
   if (!group.visible || dt <= 0) return;
@@ -262,33 +284,41 @@ export function updateLife(dt, camera, walking) {
   updateShikaras(dt, t);
   for (const p of people) if (!p.still && !p.mate) advance(p, adj, dt);
   for (const p of people) if (p.mate) Object.assign(p, { a: p.mate.a, b: p.mate.b, s: p.mate.s, h: p.mate.h, x: p.mate.x + Math.cos(p.mate.h) * 0.75, z: p.mate.z - Math.sin(p.mate.h) * 0.75 });
-  const out = wet || season === 'winter'; // nobody sits outside in the snow or rain
+  const out = wet || season === 'winter'; // nobody sits in the snow or rain; hot tea keeps the canteen yard busy in winter
   guitar.visible = false;
+  const sees = sight(camera, 480);
   people.forEach((p, i) => {
-    if (out && (p.sit || p.guitar)) { for (const k in parts) parts[k].setMatrixAt(i, ZERO); blob.setMatrixAt(i, ZERO); return; }
-    const y = p.sit ? p.y + 0.09 - 0.9 * p.size : surfaceAt(p.x, p.z) + 0.1, step = t * (p.v ?? 0) * 4.4 + p.ph, w = p.still ? 0 : Math.sin(step) * 0.5;
-    M.compose(P.set(p.x, y + (p.still ? 0 : Math.abs(Math.cos(step)) * 0.025), p.z), Q.setFromAxisAngle(UP, p.h), S.setScalar(p.size));
+    const y0 = p.sit ? p.y : camera.position.y > 60 ? 0 : surfaceAt(p.x, p.z); // from high up a rough height will do
+    if (!(seen[i] = sees(p.x, y0, p.z, camera.position.y > 60 ? 9 : 1.8) ? 1 : 0)) { if (!p.sit) makeWay(p, me, dt); return; }
+    if ((p.yard ? wet : out) && (p.sit || p.guitar)) { for (const k in parts) parts[k].setMatrixAt(i, ZERO); blob.setMatrixAt(i, ZERO); return; }
+    if (!p.sit) makeWay(p, me, dt);
+    const x = p.x + (p.dx ?? 0), z = p.z + (p.dz ?? 0), y = p.sit ? p.y + 0.09 - 0.9 * p.size : surfaceAt(x, z) + 0.1, step = t * (p.v ?? 0) * 4.4 + p.ph, w = p.still ? 0 : Math.sin(step) * 0.5;
+    M.compose(P.set(x, y + (p.still ? 0 : Math.abs(Math.cos(step)) * 0.025), z), Q.setFromAxisAngle(UP, p.h), S.setScalar(p.size));
     for (const k of WORN) parts[k].setMatrixAt(i, p.on.has(k) ? M : ZERO);
     const limb = (keys, x, h, a, out = 0) => { L.makeRotationFromEuler(E.set(a, 0, out)).setPosition(x, h, 0).premultiply(M); for (const k of keys) parts[k].setMatrixAt(i, p.on.has(k) ? L : ZERO); };
-    const legs = p.sit ? -1.5 : 0, play = p.guitar ? Math.sin(t * 9) * 0.07 : 0; // legs stretched out along the step
+    const legs = p.sit ? p.leg ?? -1.5 : 0, play = p.guitar ? Math.sin(t * 9) * 0.07 : 0; // legs stretched out along the step
     limb(['legL', 'jeanL'], 0.085, 0.9, legs + w * 0.85); limb(['legR', 'jeanR'], -0.085, 0.9, legs - w * 0.85);
     const a = p.guitar ? -1.05 : p.sit ? -0.55 : p.pot ? -0.32 : -w * 0.7; // the arm with the kangri is held still, a little forward
     limb(['armL', 'handL', 'sleeveL', 'bareL'], 0.195, 1.385, a, 0.2); limb(['armR', 'handR', 'sleeveR', 'bareR'], -0.195, 1.385, p.guitar ? -0.62 + play : p.sit ? -0.55 : w * 0.7, p.guitar ? 0.25 : -0.2);
     if (p.guitar && i < people.length * (1 - 0.65 * nightness)) { guitar.visible = true; guitar.matrix.copy(M); }
     if (p.pot) L.makeTranslation(0.195 + 0.58 * Math.sin(0.2), 1.385 - 0.57 * Math.cos(a), -0.57 * Math.sin(a)).premultiply(M);
     for (const k of ['kangri', 'ember']) parts[k].setMatrixAt(i, p.pot ? L : ZERO);
-    blob.setMatrixAt(i, M.compose(P.set(p.x, (p.sit ? p.y : y) + 0.02, p.z), Q, S.set(0.9, 1, 0.9)));
+    blob.setMatrixAt(i, M.compose(P.set(x, (p.sit ? p.y : y) + 0.02, z), Q, S.set(0.9, 1, 0.9)));
   });
   const n = Math.round(people.length * (1 - 0.65 * nightness));
-  for (const m of [...Object.values(parts), blob]) { m.count = n; m.instanceMatrix.needsUpdate = true; }
+  for (const k in parts) parts[k].flush(seen, n);
+  blob.flush(seen, n);
 
   cars.forEach((c, i) => {
     const fx = Math.sin(c.h), fz = Math.cos(c.h);
-    const near = (x, z, d) => { const a = x - c.x, b = z - c.z, f = a * fx + b * fz; return f > 0 && f < d && Math.abs(a * fz - b * fx) < 1.8; };
+    const near = (x, z, d, w = 1.8) => { const a = x - c.x, b = z - c.z, f = a * fx + b * fz; return f > 0 && f < d && Math.abs(a * fz - b * fx) < w; };
     const stop = cars.some((o, j) => j !== i && Math.sin(o.h) * fx + Math.cos(o.h) * fz > 0.3 && near(o.x, o.z, 8)) ||
-      (walking && near(camera.position.x, camera.position.z, 9)) || people.some((p, k) => k < n && near(p.x, p.z, 5.5));
+      people.some((p, k) => k < n && near(p.x, p.z, 5.5));
+    // an oncoming visitor: pull over to the left, then wait if they are still in the way
+    c.aside = (c.aside ?? 0) + ((me && near(me.x, me.z, 45, 4) && me.vx * fx + me.vz * fz < 0.5 ? 0.75 : 0) - (c.aside ?? 0)) * Math.min(1, dt * 1.5);
+    const yours = me && near(me.x, me.z, 9); // always waits for the visitor
     c.v0 ??= c.v; c.wait = stop ? (c.wait ?? 0) + dt : 0;
-    c.v += ((stop && c.wait < 4 ? 0 : c.v0) - c.v) * Math.min(1, dt * 3); // gives way, but never blocks the road for ever
+    c.v += ((yours || (stop && c.wait < 4) ? 0 : c.v0) - c.v) * Math.min(1, dt * 3); // gives way, but never blocks the road for ever
     advance(c, roadAdj, dt);
     const y = surfaceAt(c.x, c.z) + 0.12, pitch = Math.atan2(surfaceAt(c.x - fx * 1.3, c.z - fz * 1.3) - surfaceAt(c.x + fx * 1.3, c.z + fz * 1.3), 2.6);
     carMesh.setMatrixAt(i, M.compose(P.set(c.x, y, c.z), Q.setFromEuler(new THREE.Euler(pitch, c.h, 0, 'YXZ')), S.setScalar(1)));

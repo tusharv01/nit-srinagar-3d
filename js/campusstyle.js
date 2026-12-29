@@ -8,7 +8,7 @@
 //  - a plinth, pilasters, an entrance on the side facing the nearest path, and a name board
 //
 // Each building is three meshes at most: walls (textured), roof (tin), details (vertex-coloured). Choose a look in
-// pipeline/overrides.json with "style", "front", "gable", "dormers" and "boards"; see the README.
+// pipeline/overrides.json with "style", "front", "gable", "dormers", "shops" and "boards"; see the README.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightAt } from './terrain.js';
@@ -410,7 +410,9 @@ export function buildCampus(b, scene, addSnow) {
   }
 
   if (front && b.walkway) walkway(front, base, out);
-  if (front) entrance(b, st, front, base, H, floors, out);
+  if (front && b.shops) shopfronts(b, front, base);
+  else if (front) entrance(b, st, front, base, H, floors, out);
+  if (front && b.shops) shopParts(b, front, base, H, D);
 
   const meshes = [], add = (geo, mat) => {
     const m = new THREE.Mesh(geo, mat);
@@ -438,7 +440,7 @@ function flat(b, y) {
 
 /** The wall that gets the door: the configured compass side, otherwise the long wall nearest a road or path. */
 function pickFront(b, walls) {
-  if (b.fp < 45) return null;
+  if (b.fp < 45 && !b.shops) return null;
   const side = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[b.front];
   let best = null;
   for (const w of walls) {
@@ -517,8 +519,78 @@ function walkway(w, base, out) {
   for (const h of [0.45, 0.72]) D.box(w.L, 0.07, 0.07, w.L / 2, y + h, deep - 0.12, '#6d2f28', m);
 }
 
+// ---------- small shops ----------
+/** Where customers stand (life.js): [{x, z, h}]. */
+export const counters = [];
+const BOARD = ['#a3262a', '#1d6b45', '#213f86', '#8a4b12', '#5b2a78'], AWNING = [['#b8332f', '#efe9dc'], ['#2c7a55', '#efe9dc'], ['#2f62a8', '#efe9dc'], ['#d59a2a', '#efe9dc']];
+const shopKind = t => (/copy|print|bind/i.test(t) ? 1 : /tea|canteen|snack|meal|juice|bak/i.test(t) ? 2 : 0);
+const inside = []; // painted interiors, one mesh
+
+/** A row of open shops along a front wall; `shops` lists their boards, null = shutter down, "" = open but no board. */
+function shopfronts(b, w, base) {
+  const n = b.shops.length, sw = w.L / n, m = frameAt(w.s[0], base, w.s[1], w.r[0], w.r[1]);
+  b.shops.forEach((t, i) => {
+    if (t === null) return;
+    const x = (i + 0.5) * sw, ow = sw - 0.5, g = new THREE.PlaneGeometry(ow, 2.3).translate(x, 1.2, 0.13), uv = g.attributes.uv, k = shopKind(t);
+    for (let q = 0; q < 4; q++) uv.setX(q, (k + uv.getX(q)) / 3);
+    inside.push(g.applyMatrix4(m));
+    if (t) env.signs.push({ t, m: m.clone(), x, y: 3.32, z: 0.98, max: sw - 0.3, bg: BOARD[Math.floor(hash(b.id + t) * 97 + i) % BOARD.length] });
+    for (const dx of [-0.45, 0.5]) { const p = new THREE.Vector3(x + dx, 0, 1.35).applyMatrix4(m); counters.push({ x: p.x, z: p.z, h: Math.atan2(-w.n[0], -w.n[1]) }); }
+  });
+}
+function shopParts(b, w, base, H, D) {
+  const n = b.shops.length, sw = w.L / n, m = frameAt(w.s[0], base, w.s[1], w.r[0], w.r[1]), r = rng(1 + Math.floor(hash(b.id) * 1e6));
+  D.box(w.L, H, 0.1, w.L / 2, H / 2, 0.05, '#d9d0bd', m);
+  D.box(w.L + 0.1, DEEP, 1.0, w.L / 2, -DEEP / 2 - 0.04, 0.5, '#a39d90', m); // step along the front
+  for (let i = 0; i <= n; i++) D.box(0.3, H, 0.42, Math.min(w.L - 0.15, Math.max(0.15, i * sw)), H / 2, 0.2, '#c9bda6', m);
+  b.shops.forEach((t, i) => {
+    const x = (i + 0.5) * sw, ow = sw - 0.5;
+    D.box(sw - 0.1, 0.8, 0.36, x, 2.98, 0.2, '#8d8878', m);
+    if (t === null) { for (let y = 0.1; y < 2.5; y += 0.14) D.box(ow, 0.11, 0.06, x, y, 0.16, '#8c9398', m); return; }
+    D.box(ow, 0.24, 0.3, x, 2.44, 0.26, '#8c9398', m); // rolled-up shutter
+    if (t) D.box(Math.min(sw - 0.4, 4), 0.06, 0.7, x, 3.3, 0.6, '#5f6468', m); // bracket of the board on the roof edge
+    D.box(ow * 0.72, 0.9, 0.5, x - ow * 0.14, 0.45, 0.45, ['#7a5236', '#d8dadb', '#8f979c'][shopKind(t)], m);
+    D.box(ow * 0.74, 0.04, 0.56, x - ow * 0.14, 0.92, 0.45, '#e6e0d2', m);
+    for (let q = 0; q < 6; q++) D.box(0.13 + r() * 0.1, 0.12 + r() * 0.22, 0.16, x - ow * 0.46 + q * ow * 0.125, 1.04, 0.42, ['#c8402f', '#e2b23a', '#f1ede2', '#3b7fb5', '#4f9a4d', '#d9772b'][Math.floor(r() * 6)], m);
+    const c = AWNING[Math.floor(hash(t + b.id) * 4)], k = Math.round((sw - 0.2) / 0.36), aw = (sw - 0.2) / k; // striped awning
+    for (let q = 0; q < k; q++) D.box(aw, 0.03, 1.3, 0, 0, 0, c[q % 2], m.clone().multiply(new THREE.Matrix4().makeRotationX(0.3).setPosition(x - (sw - 0.2) / 2 + (q + 0.5) * aw, 2.4, 1.02)));
+  });
+}
+function finishShops(scene) {
+  if (!inside.length) return;
+  const r = rng(4177), GOODS = ['#c8402f', '#e2b23a', '#f1ede2', '#3b7fb5', '#4f9a4d', '#d9772b', '#8b4fa0', '#e87fa0'];
+  const map = canvas(1536, 512, g => {
+    const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    for (let k = 0; k < 3; k++) {
+      const X = k * 512, l = g.createLinearGradient(0, 0, 0, 512);
+      l.addColorStop(0, '#7a6a52'); l.addColorStop(1, '#2b251f'); R(X, 0, 512, 512, l);
+      if (k === 0) for (let s = 0; s < 5; s++) { // shelves of packets and jars
+        for (let x = 14; x < 480;) { const w = 14 + r() * 26, h = 34 + r() * 34; R(X + x, 88 + s * 84 - h, w, h, GOODS[Math.floor(r() * 8)]); R(X + x + 3, 88 + s * 84 - h * 0.6, w - 6, h * 0.25, 'rgba(255,255,255,0.55)'); x += w + 3; }
+        R(X, 88 + s * 84, 512, 8, '#a98a5e');
+      }
+      if (k === 1) { // photocopiers, reams of paper, files
+        for (let s = 0; s < 2; s++) { for (let x = 10; x < 490; x += 17) R(X + x, 34 + s * 84 + r() * 8, 14, 52, ['#2f5f9a', '#b8433a', '#e9e4d6', '#3f7f58', '#d8a93a'][Math.floor(r() * 5)]); R(X, 90 + s * 84, 512, 8, '#a9a296'); }
+        for (const x of [40, 285]) { R(X + x, 262, 190, 230, '#d5d8da'); R(X + x - 8, 238, 206, 30, '#5d646b'); R(X + x + 14, 300, 162, 10, '#6d747a'); for (let q = 0; q < 3; q++) R(X + x + 14, 340 + q * 46, 162, 38, '#b9bec2'); R(X + x + 132, 214, 60, 26, '#2f3a44'); R(X + x + 138, 219, 34, 14, '#7fd0c0'); R(X + x + 20, 226, 90, 12, '#fbfbf7'); }
+      }
+      if (k === 2) { // kitchen: jars, samovar, pans on the stove
+        for (let s = 0; s < 2; s++) { for (let x = 16; x < 480; x += 40) { R(X + x, 30 + s * 84, 28, 54, ['#d9a55a', '#c98440', '#efe2c0', '#a85c2c'][Math.floor(r() * 4)]); R(X + x, 24 + s * 84, 28, 9, '#c9352c'); } R(X, 86 + s * 84, 512, 8, '#a98a5e'); }
+        R(X, 372, 512, 20, '#b9bec2'); R(X, 392, 512, 120, '#6a6f73');
+        g.fillStyle = '#c07f3a'; g.beginPath(); g.ellipse(X + 110, 306, 42, 62, 0, 0, 7); g.fill(); R(X + 96, 222, 28, 40, '#a9692c');
+        for (const x of [250, 390]) { R(X + x - 52, 326, 104, 46, '#3b3f43'); R(X + x - 60, 320, 120, 9, '#83898d'); }
+      }
+      R(X + 150, 6, 212, 10, '#fffbe8'); // tube light
+      const v = g.createRadialGradient(X + 256, 200, 120, X + 256, 256, 380); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.6)'); R(X, 0, 512, 512, v);
+    }
+  });
+  const mat = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffe2b8, emissiveIntensity: 0, roughness: 0.9 });
+  nightMats.push([mat, 1.1]);
+  const mesh = new THREE.Mesh(mergeGeometries(inside), mat);
+  mesh.receiveShadow = true; scene.add(mesh);
+}
+
 /** All name boards share one texture and one mesh. */
 export function finishCampus(scene) {
+  finishShops(scene);
   const S = env.signs, row = 64, W = 1024;
   if (!S.length) return;
   const map = canvas(W, row * S.length, g => {
@@ -527,7 +599,7 @@ export function finishCampus(scene) {
       const t = s.t.toUpperCase();
       g.font = '700 34px Georgia, "Times New Roman", serif';
       s.px = Math.min(W, g.measureText(t).width + 48);
-      g.fillStyle = '#213f86'; g.fillRect(0, i * row, W, row);
+      g.fillStyle = s.bg ?? '#213f86'; g.fillRect(0, i * row, W, row);
       g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 3; g.strokeRect(4, i * row + 5, s.px - 8, row - 10);
       g.fillStyle = '#f5f7fa'; g.fillText(t, s.px / 2, i * row + row / 2 + 2, W - 30);
     });

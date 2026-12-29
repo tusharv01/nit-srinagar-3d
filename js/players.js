@@ -3,6 +3,7 @@
 // Everything happens in a ground's own frame (u along it, v across, metres; see `fields` in landmarks.js).
 // All players share one jointed figure, drawn as a dozen instanced parts.
 import * as THREE from 'three';
+import { Pack, sight } from './crowd.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fields, selfLit } from './landmarks.js';
 import { surfaceAt } from './terrain.js';
@@ -13,7 +14,7 @@ const R = rng(4242), rand = (a, b) => a + (b - a) * R(), pick = a => a[Math.floo
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), mix = (a, b, t) => a + (b - a) * t, dist = (a, b) => Math.hypot(a.u - b.u, a.v - b.v);
 
 const players = [], games = [], parts = {};
-let mats = [], group, balls, blobs, ballBlobs, cold = true, dark = false, wet = false;
+let mats = [], group, balls, blobs, ballBlobs, cold = true, dark = false, wet = false, vis;
 
 // ---------- players ----------
 const SKIN = [0xd3a37e, 0xc99873, 0xdfb692, 0xb9835c];
@@ -308,7 +309,7 @@ const HIP = 0.92, THIGH = 0.44, SHIN = 0.43, ARM = 0.28;
 function figure(n) {
   const cloth = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }), mixed = new THREE.MeshStandardMaterial({ roughness: 0.8, vertexColors: true, side: THREE.DoubleSide });
   mats = [cloth, mixed].map(selfLit);
-  const part = (k, g, m = cloth) => { const i = parts[k] = new THREE.InstancedMesh(g, m, n); i.frustumCulled = false; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(i); };
+  const part = (k, g, m = cloth) => { const i = new THREE.InstancedMesh(g, m, n); parts[k] = new Pack(i, n); group.add(i); };
   // relative to the hips
   part('torso', mergeGeometries([oval(0.205, 0.168, 0.5, 0.25), new THREE.SphereGeometry(0.2, 12, 5, 0, 6.3, 0, 1.6).scale(1.06, 0.42, 0.66).translate(0, 0.49, 0)]));
   part('hips', oval(0.17, 0.182, 0.2, -0.02));
@@ -421,18 +422,21 @@ export function updatePlayers(dt, camera) {
   if (!group) return;
   group.visible = camera.position.y < 700;
   if (!group.visible || dt <= 0) return;
+  vis ??= new Uint8Array(players.length);
+  const sees = sight(camera, 650);
   games.forEach((g, i) => {
     const on = g.lit || !(dark || (wet && g.name !== 'tabletennis')), [cx, cz] = g.fr.to(0, 0);
-    if (g.shown === on && (!on || Math.hypot(cx - camera.position.x, cz - camera.position.z, camera.position.y) > 650)) return; // too far to see them move
+    if (g.shown === on && (!on || !g.players.length || Math.hypot(cx - camera.position.x, cz - camera.position.z, camera.position.y) > 650)) return; // too far to see them move
     g.shown = on;
     if (on) { g.step(dt); if (g.name !== 'track') for (const p of g.players) move(p, dt); }
-    g.players.forEach((p, k) => pose(p, g.n0 + k, on));
+    g.players.forEach((p, k) => { const [x, z] = g.fr.to(p.u, p.v); if ((vis[g.n0 + k] = on && sees(x, g.y, z, 2.6) ? 1 : 0)) pose(p, g.n0 + k, on); });
     const b = g.ball, seen = on && !g.noBall, [x, z] = g.fr.to(b.u, b.v);
     const y = g.ground && (Math.abs(b.u) > g.f.L / 2 || Math.abs(b.v) > g.f.W / 2) ? surfaceAt(x, z) + 0.02 : g.y;
     balls.setMatrixAt(i, seen ? M.compose(P.set(x, y + Math.max(b.r, b.h), z), Q.identity(), S.setScalar(b.r)) : ZERO);
     ballBlobs.setMatrixAt(i, seen ? M.compose(P.set(x, y + 0.04, z), Q, S.setScalar(b.r * 4)) : ZERO);
   });
-  for (const m of group.children) m.instanceMatrix.needsUpdate = true;
+  for (const k in parts) parts[k].flush(vis, players.length);
+  for (const m of [blobs, ballBlobs, balls]) m.instanceMatrix.needsUpdate = true;
 }
 
 export function setPlayersSeason(s) { const c = s === 'winter' || s === 'dry'; if (c !== cold) { cold = c; if (group) kits(); } }

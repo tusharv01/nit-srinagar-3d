@@ -3,7 +3,8 @@ import { pointInRing } from './geo.js';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { buildingMeshes, setBuildingHighlight } from './world.js';
-import { flyTo, getMode, getOrbit, onModeChange, placeWalker, setMode, virtualKey } from './controls.js';
+import { flyTo, getMode, getOrbit, onModeChange, placeWalker, setMode, virtualKey, walker } from './controls.js';
+import { avatar, RIDE_INFO } from './avatar.js';
 import { surfaceAt } from './terrain.js';
 import { guideTo, initLocate, stopGuide } from './locate.js';
 import { riding, startRide, stopRide } from './ride.js';
@@ -271,8 +272,8 @@ function drawMinimap() {
   const { camera } = ctx;
   const c = $('minimap');
   const W = c.width, R = miniBase.R;
-  const focus = getMode() === 'orbit' ? getOrbit().target : camera.position;
-  const zoom = getMode() === 'walk' ? 3.2 : 1.2;
+  const walking = getMode() === 'walk', focus = getMode() === 'orbit' ? getOrbit().target : walking ? walker : camera.position;
+  const zoom = walking ? 3.2 : 1.2;
   const k = miniScale * zoom;
   mini.save();
   mini.clearRect(0, 0, W, W);
@@ -292,7 +293,7 @@ function drawMinimap() {
     mini.restore();
   }
   const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir);
+  if (walking) dir.set(Math.sin(avatar.state.h), 0, Math.cos(avatar.state.h)); else camera.getWorldDirection(dir);
   mini.save();
   mini.translate(W / 2, W / 2);
   mini.rotate(Math.atan2(dir.z, dir.x));
@@ -325,6 +326,27 @@ function buildTouchPad() {
   });
 }
 
+// ---------- walk mode: on foot, cycle, motorbike, car ----------
+const KINDS = ['foot', 'cycle', 'bike', 'superbike', 'car', 'supercar'];
+function rideHint(kind) {
+  const touch = document.body.classList.contains('touch');
+  if (kind === 'foot') return touch ? 'Walking · arrows to move, drag to look round' : 'Walking · WASD or arrows to move, drag to look round, Shift to run';
+  const what = RIDE_INFO[kind].car ? 'Driving' : 'Riding';
+  return touch ? `${what} · ▲ to go, ◀ ▶ to steer, ▼ to brake and reverse` : `${what} · W to go, A and D to steer, S to brake and reverse, Space to stop, Shift for speed`;
+}
+function initRides() {
+  document.querySelectorAll('[data-ride]').forEach(b => (b.onclick = () => { avatar.ride(b.dataset.ride); b.blur(); }));
+
+  $('r-view').onclick = () => { avatar.view(); hint(avatar.state.first ? 'Your own eyes · V to step back out' : 'Following behind · scroll to zoom'); $('r-view').blur(); };
+  let kind = avatar.state.ride;
+  avatar.onChange((me, moved) => {
+    document.querySelectorAll('[data-ride]').forEach(b => b.classList.toggle('on', b.dataset.ride === me.ride));
+    $('r-view').classList.toggle('on', me.first);
+    if (me.ride !== kind) { const r = RIDE_INFO[me.ride]; hint((r.like ? `${r.like}. ` : '') + (moved ? `${r.name} waiting on the nearest road. ` : '') + (r.like ? '' : rideHint(me.ride))); }
+    kind = me.ride;
+  });
+}
+
 export function initUI(c) {
   ctx = c;
   ctx.surfaceAt = surfaceAt;
@@ -341,6 +363,7 @@ export function initUI(c) {
   fillDirectionSelects();
   buildMinimap(c.data);
   buildTouchPad();
+  initRides();
   initLocate(ctx, hint, () => { $('dir-out').textContent = ''; });
 
   $('btn-places').onclick = () => showPanel($('places').classList.contains('hidden') ? 'places' : null);
@@ -362,8 +385,8 @@ export function initUI(c) {
     document.body.dataset.mode = m;
     const touch = document.body.classList.contains('touch');
     if (m === 'orbit') $('hint').classList.remove('show');
-    else if (touch) hint(m === 'walk' ? 'Walking · arrows to move, drag to look' : 'Flying · arrows to move, ↑ ↓ for height, drag to look');
-    else if (m === 'walk') hint('Walking · WASD to move, drag to look, Shift to run, double-click to lock mouse');
+    else if (m === 'walk') hint(rideHint(avatar.state.ride));
+    else if (touch) hint('Flying · arrows to move, ↑ ↓ for height, drag to look');
     else hint('Flying · WASD to move, Space/E up, Q/C down, Shift for speed');
   });
   addEventListener('keydown', e => {
@@ -372,7 +395,11 @@ export function initUI(c) {
     if (e.key === '2') setMode('walk');
     if (e.key === '3') setMode('fly');
     if (e.key === 'p' || e.key === 'P') $('btn-places').click();
-    if (e.key === 'd' && e.shiftKey) $('btn-dir').click();
+    if (e.code === 'KeyD' && e.shiftKey && getMode() === 'orbit') $('btn-dir').click(); // elsewhere it means running right
+    if (getMode() === 'walk' && !e.repeat && !e.metaKey && !e.ctrlKey) {
+      if (e.code === 'KeyR') avatar.ride(KINDS[(KINDS.indexOf(avatar.state.ride) + 1) % KINDS.length]);
+      if (e.code === 'KeyV') $('r-view').click();
+    }
     if (e.key === 't' || e.key === 'T') $('btn-tour').click();
     if (e.key === 'Escape') { select(null); stopTour(); stopRide(); }
   });
@@ -399,5 +426,5 @@ export function updateUI(dt) {
   updateRoute(dt);
   labelRenderer.render(ctx.scene, ctx.camera);
   miniT += dt;
-  if (miniT > 0.05) { miniT = 0; drawMinimap(); }
+  if (miniT > 0.05) { miniT = 0; drawMinimap(); $('r-speed').textContent = getMode() === 'walk' && avatar.state.ride !== 'foot' ? `${Math.round(Math.abs(avatar.state.v) * 3.6)} km/h` : ''; }
 }
