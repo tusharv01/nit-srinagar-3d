@@ -59,6 +59,7 @@
 <link rel="modulepreload" href="js/ride.js">
 <link rel="modulepreload" href="js/shikara.js">
 <link rel="modulepreload" href="js/snow.js">
+<link rel="modulepreload" href="js/stats.js">
 <link rel="modulepreload" href="js/terrain.js">
 <link rel="modulepreload" href="js/trees.js">
 <link rel="modulepreload" href="js/ui.js">
@@ -186,6 +187,7 @@
           <p>Live weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, CC BY 4.0</p>
           <p>Tree positions and some outlines traced from Esri World Imagery</p>
           <p>Building heights are partly estimated.</p>
+          <p>Visits are counted with <a href="https://www.goatcounter.com/" target="_blank" rel="noopener">GoatCounter</a>, without cookies.</p>
         </div>
       </details></span>
   </div>
@@ -199,6 +201,8 @@
     }
     addEventListener('error', startFailed);
   </script>
+  <!-- visit statistics: no cookies, not counted on localhost -->
+  <script data-goatcounter="https://nitsrinagar3d.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
   <script type="module" src="js/main.js" onerror="startFailed()"></script>
 </body>
 </html>

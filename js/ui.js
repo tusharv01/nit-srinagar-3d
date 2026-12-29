@@ -1,4 +1,5 @@
 // Interface: markers & filters, search, directions, info card, guided tour, minimap, touch pad
+import { track } from './stats.js';
 import { pointInRing } from './geo.js';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -32,6 +33,9 @@ function collectPlaces(data) {
   }
   return out;
 }
+
+/** Statistics: the visitor opened this place (the tour's own stops don't count). */
+function opened(p) { if (p?.n && p.n !== 'Unnamed building') track(`Place: ${p.n}`); }
 
 function goTo(p) {
   stopRide();
@@ -114,6 +118,7 @@ async function routeBetween() {
   if (!a || !b || a === b) { $('dir-out').textContent = 'Pick two different places.'; return; }
   const pts = findRoute(ctx.data, a.x, a.z, b.x, b.z);
   if (!pts) { $('dir-out').textContent = 'No connected footpath found between these places.'; return; }
+  track('Directions');
   const len = showRoute(pts, a.n, b.n);
   const mins = Math.max(1, Math.round(len / 75)); // ~4.5 km/h
   $('dir-out').innerHTML = `<b>${Math.round(len)} m</b> · about ${mins} min walk
@@ -340,6 +345,7 @@ function initRides() {
   $('r-view').onclick = () => { avatar.view(); hint(avatar.state.first ? 'Your own eyes · V to step back out' : 'Following behind · scroll to zoom'); $('r-view').blur(); };
   let kind = avatar.state.ride;
   avatar.onChange((me, moved) => {
+    if (me.on && me.ride !== 'foot') track(`Ride: ${RIDE_INFO[me.ride].name ?? me.ride}`);
     document.querySelectorAll('[data-ride]').forEach(b => b.classList.toggle('on', b.dataset.ride === me.ride));
     $('r-view').classList.toggle('on', me.first);
     if (me.ride !== kind) { const r = RIDE_INFO[me.ride]; hint((r.like ? `${r.like}. ` : '') + (moved ? `${r.name} waiting on the nearest road. ` : '') + (r.like ? '' : rideHint(me.ride))); }
@@ -357,7 +363,7 @@ export function initUI(c) {
   addEventListener('resize', () => labelRenderer.setSize(innerWidth, innerHeight));
 
   places = collectPlaces(c.data);
-  buildMarkers(ctx, places, p => { stopTour(); goTo(p); });
+  buildMarkers(ctx, places, p => { stopTour(); goTo(p); opened(p); });
   renderList();
   buildChips();
   fillDirectionSelects();
@@ -371,16 +377,17 @@ export function initUI(c) {
   $('search').oninput = e => renderList(e.target.value);
   $('placelist').onclick = e => {
     const li = e.target.closest('li[data-i]');
-    if (li) { stopTour(); goTo(places[li.dataset.i]); }
+    if (li) { stopTour(); goTo(places[li.dataset.i]); opened(places[li.dataset.i]); }
   };
   $('dir-go').onclick = routeBetween;
   $('dir-swap').onclick = () => { if ($('dir-from').value === 'me') return; const f = $('dir-from').value; $('dir-from').value = $('dir-to').value; $('dir-to').value = f; };
-  $('btn-tour').onclick = runTour;
+  $('btn-tour').onclick = () => { if (!tour) track('Tour'); return runTour(); };
   $('labels').onchange = e => { labelsOn = e.target.checked; };
 
   // 'button' matters: <body> carries data-mode too, and matching it made every click cancel the tour
   document.querySelectorAll('button[data-mode]').forEach(b => (b.onclick = () => { stopTour(); setMode(b.dataset.mode); }));
   onModeChange(m => {
+    track({ orbit: 'Orbit', walk: 'Walk', fly: 'Fly' }[m]);
     document.querySelectorAll('button[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
     document.body.dataset.mode = m;
     const touch = document.body.classList.contains('touch');
@@ -415,6 +422,7 @@ export function initUI(c) {
     const hit = ray.intersectObjects(buildingMeshes, false)[0];
     stopTour();
     hit ? selectBuilding(hit.object.userData.b) : select(null);
+    if (hit) opened(selected);
   });
   getOrbit().addEventListener('start', () => { if (tour) stopTour(); }); // grabbing the map ends the tour
   hint('Drag to orbit · right-drag or two fingers to pan · scroll or pinch to zoom · tap a marker');
