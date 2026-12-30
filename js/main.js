@@ -13,7 +13,7 @@ import { planParks } from './park.js';
 import { buildLandmarks, updateFlag, setLandmarksNight, updateLandmarks } from './landmarks.js';
 import { initControls, updateControls, getMode, getOrbit } from './controls.js';
 import { avatar, initAvatar, setAvatarNight } from './avatar.js';
-import { initUI, updateUI, hint } from './ui.js';
+import { initUI, updateUI, hint, openLinked } from './ui.js';
 import { KINDS, weather, createRain, setRain, updateWeather, fetchWeather, campusNow } from './weather.js';
 import { initRide, updateRide } from './ride.js';
 import { updateLocate } from './locate.js';
@@ -353,6 +353,7 @@ async function boot() {
   setTimeout(() => $('loader').classList.add('done'), 250);
   renderer.setAnimationLoop(loop);
   maybeOpening();
+  openLinked();
   if (new URLSearchParams(location.search).has('debug')) window.campus3d = { THREE, renderer, scene, camera, loop, draw, finish, composer, get ratio() { return ratio; } }; // ?debug: inspect from the console
 }
 

@@ -134,7 +134,8 @@ export function initView(c) {
 
 /** Plays the opening once per browser session, unless the visitor prefers less motion. */
 export function maybeOpening() {
-  const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches || new URLSearchParams(location.search).has('debug');
+  const link = new URLSearchParams(location.search);
+  const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches || link.has('debug') || link.has('place');
   let seen = false;
   try { seen = !!sessionStorage.getItem('opened'); sessionStorage.setItem('opened', '1'); } catch { /* storage blocked: just play it */ }
   if (!quiet && !seen) playOpening();

@@ -46,6 +46,15 @@ function goTo(p) {
   flyTo(new THREE.Vector3(p.x, y + (p.b ? p.b.h * 0.4 : 1), p.z), p.lake ? 900 : p.b ? Math.max(70, size * 3.2) : p.size ? Math.max(60, p.size * 1.9) : 38, 2200, p.b ? 0.75 : 0.45);
 }
 
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); // the same rule as in pipeline/pages.py
+
+/** A link such as ?place=central-library opens the map at that place. */
+export function openLinked() {
+  const want = new URLSearchParams(location.search).get('place');
+  const p = want && places.find(q => slug(q.n) === slug(want));
+  if (p) { goTo(p); opened(p); }
+}
+
 // ---------- search list & category chips ----------
 function renderList(q = '') {
   const ql = q.toLowerCase();
