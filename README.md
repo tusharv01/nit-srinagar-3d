@@ -6,9 +6,9 @@ An unofficial, interactive 3D map of the National Institute of Technology Srinag
 
 ## Watch the campus being built
 
-[![The campus being built from empty land](build.gif)](https://tusharv01.github.io/nit-srinagar-3d/build.mp4)
+[![A snowy night on campus, a walk and rides through it, and the campus being built from empty land](build.gif)](https://tusharv01.github.io/nit-srinagar-3d/build.mp4)
 
-**[▶ Watch the full 1-minute film](https://tusharv01.github.io/nit-srinagar-3d/build.mp4)**: from empty land to the finished campus, ending with snowfall on a winter night.
+**[▶ Watch the full 70-second film](https://tusharv01.github.io/nit-srinagar-3d/build.mp4)** (with sound): a snowy night on campus, a walk, a cycle, a bike and a car ride through it, then the whole campus rising from empty land.
 
 Developed with ♥ by [Tushar Verma](https://www.linkedin.com/in/tusharverma01/).
 

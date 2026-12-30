@@ -438,13 +438,19 @@ function flat(b, y) {
   return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2).translate(0, y, 0);
 }
 
-/** The wall that gets the door: the configured compass side, otherwise the long wall nearest a road or path. */
+/** The wall that gets the door: the one nearest the configured door, or on the configured compass side, otherwise the long wall nearest a road or path. */
 function pickFront(b, walls) {
   if (b.fp < 45 && !b.shops) return null;
   const side = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[b.front];
   let best = null;
   for (const w of walls) {
     if (!w.outer || w.L < 3.2) continue;
+    if (b.door) {
+      const u = Math.max(2, Math.min(w.L - 2, (b.door[0] - w.s[0]) * w.r[0] + (b.door[1] - w.s[1]) * w.r[1]));
+      const score = Math.hypot(w.s[0] + w.r[0] * u - b.door[0], w.s[1] + w.r[1] * u - b.door[1]);
+      if (!best || score < best.score) best = { ...w, score, doorAt: u };
+      continue;
+    }
     const x = w.mx + w.n[0] * 2.5, z = w.mz + w.n[1] * 2.5;
     if (env.camp.some(o => o !== b && Math.hypot(o.c[0] - x, o.c[1] - z) < 90 && pointInRing(x, z, o.p))) continue;
     let score;
@@ -462,7 +468,7 @@ function pickFront(b, walls) {
 }
 
 function entrance(b, st, w, base, H, floors, out) {
-  const D = out.detail, bays = Math.max(1, w.bays), x = b.gable ? w.L / 2 : (Math.floor(bays / 2) + 0.5) * w.L / bays;
+  const D = out.detail, bays = Math.max(1, w.bays), x = w.doorAt ?? (b.gable ? w.L / 2 : (Math.floor(bays / 2) + 0.5) * w.L / bays);
   const m = frameAt(w.s[0], base, w.s[1], w.r[0], w.r[1]);
   const wide = Math.min(3.4, w.L - 0.4), deep = 2.0;
   let z0 = 0;
