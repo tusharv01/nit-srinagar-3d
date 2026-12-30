@@ -9,6 +9,7 @@ import { initTerrain, buildTerrain, setTerrainSeason, groundInfo, heightAt, upda
 import { buildWorld, setWorldSeason, setWet, setNight, updateLOD, updateFountains, quality } from './world.js';
 import { updateForest, wind } from './trees.js';
 import { buildGrass, setGrassSeason, updateGrass } from './grass.js';
+import { planParks } from './park.js';
 import { buildLandmarks, updateFlag, setLandmarksNight, updateLandmarks } from './landmarks.js';
 import { initControls, updateControls, getMode, getOrbit } from './controls.js';
 import { avatar, initAvatar, setAvatarNight } from './avatar.js';
@@ -292,6 +293,7 @@ async function boot() {
   progress(55, 'Raising buildings…');
   await frame();
   quality.low = MOBILE;
+  planParks(data);
   buildWorld(data, scene, renderer);
   buildLandmarks(data, scene);
   buildLife(data, scene, Q.life);

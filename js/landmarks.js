@@ -1,8 +1,7 @@
 // Campus-scale landmarks that need more than a generic block:
 //  - the synthetic athletics stadium (OSM leisure=track): 8-lane red track, football infield, apron,
 //    chain-link fence and floodlight masts that switch on at dusk
-//  - the campus gates, with the main gate modelled on the real one (charcoal pillars with globe lamps,
-//    navy arched name board, white steel sliding gates)
+//  - the campus gates, with the stainless steel Main Gate from maingate.js
 //  - the boundary wall along the campus outline, with gaps at the gates
 //  - a dashed boundary line that fades in when the camera is far away (overview readability)
 import * as THREE from 'three';
@@ -14,6 +13,8 @@ import { rubble } from './campusstyle.js';
 import { orientedBox, pointInRing } from './geo.js';
 import { setFocus } from './focus.js';
 import { buildYard } from './yard.js';
+import { buildParks } from './park.js';
+import { GATE_SPAN, buildMainGate } from './maingate.js';
 import { buildRails, onPath, rails } from './rails.js';
 
 /** Lets a material glow in its own final colour (snow and instance tints included): floodlight without real lamps. Set by emissiveIntensity. */
@@ -284,24 +285,6 @@ function buildStadium(area, data, scene) {
 }
 
 // ---------- gates ----------
-function nameBoard(w, h) {
-  // navy arched board: Hindi line over the English name, as on the real main gate
-  return canvasTex(1024, Math.round(1024 * h / w), (ctx, W, H) => {
-    ctx.fillStyle = '#1d3170';
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = '#c9d3ff';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(6, 6, W - 12, H - 12);
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = `600 ${Math.round(H * 0.26)}px "Kohinoor Devanagari", "Devanagari Sangam MN", "Noto Sans Devanagari", sans-serif`;
-    ctx.fillText('राष्ट्रीय प्रौद्योगिकी संस्थान श्रीनगर', W / 2, H * 0.3);
-    ctx.font = `800 ${Math.round(H * 0.3)}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
-    ctx.fillText('NATIONAL INSTITUTE OF TECHNOLOGY SRINAGAR', W / 2, H * 0.7, W * 0.94);
-  });
-}
-
 function steelGateTexture() {
   // white steel bars with two rails; transparent between bars
   return canvasTex(128, 128, (ctx, w, h) => {
@@ -313,105 +296,41 @@ function steelGateTexture() {
   }, true);
 }
 
-/** Arched strip between two points across the road: bottom follows an arc, constant height. */
-function archStrip(half, yBase, rise, height, frame, off, flipU) {
-  const pos = [], uv = [], idx = [], N = 32;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N, a = -half + 2 * half * t;
-    const yb = yBase + rise * Math.sin(Math.PI * t);
-    const [x, z] = frame.to(off, a);
-    pos.push(x, yb, z, x, yb + height, z);
-    const u = flipU ? 1 - t : t;
-    uv.push(u, 0, u, 1);
-    if (i < N) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
 function buildGate(gate, scene) {
+  if (gate.main) { buildMainGate(gate, scene, night); return; }
   // frame: u along the road (into campus ±), v across the road
   const frame = frameOf(gate.x, gate.z, gate.ang);
   const y = gate.y, grp = new THREE.Group();
-  const half = gate.main ? Math.max(gate.w, 9) / 2 : Math.max(gate.w, 5) / 2;
+  const half = Math.max(gate.w, 5) / 2;
   const steel = new THREE.MeshStandardMaterial({ map: steelGateTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.4, metalness: 0.6 });
 
-  if (gate.main) {
-    // charcoal pillars with white globe lamps
-    const pillarMat = addSnow(new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.7 }), 0.6, 0.9);
-    const PW = 1.2, PH = 4.6;
-    const parts = [];
-    for (const s of [-1, 1]) {
-      parts.push(boxAt(PW, PH, PW, 0, y + PH / 2 - 0.3, s * (half + PW / 2), frame));
-      parts.push(boxAt(PW + 0.2, 0.2, PW + 0.2, 0, y + PH - 0.2, s * (half + PW / 2), frame));
-    }
-    const pillars = new THREE.Mesh(mergeGeometries(parts), pillarMat);
-    pillars.castShadow = pillars.receiveShadow = true;
-    grp.add(pillars);
-    const globeMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd0, emissive: 0xffe2b0, emissiveIntensity: 0, roughness: 0.25, metalness: 0.1 });
-    night.globes.push(globeMat);
-    for (const s of [-1, 1]) {
-      const [x, z] = frame.to(0, s * (half + PW / 2));
-      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), globeMat);
-      globe.position.set(x, y + PH + 0.35, z);
-      grp.add(globe);
-    }
-    // navy arched name board spanning the pillars (front and back faces read correctly)
-    const board = nameBoard(2 * half, 1.35);
-    // two faces 0.28 m apart; each is drawn so it reads left-to-right from its own side (the nearer one hides the other)
-    const boardMat = new THREE.MeshStandardMaterial({ map: board, roughness: 0.5, side: THREE.DoubleSide });
-    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x15234f, roughness: 0.5, side: THREE.DoubleSide });
-    const yb = y + PH - 0.9, rise = 1.0, bh = 1.35;
-    grp.add(new THREE.Mesh(archStrip(half + 0.1, yb, rise, bh, frame, -0.14, false), boardMat));
-    grp.add(new THREE.Mesh(archStrip(half + 0.1, yb, rise, bh, frame, 0.14, true), boardMat));
-    // thickness: top and bottom edges
-    for (const [dy, hh] of [[0, 0.02], [bh, 0.02]]) {
-      const top = [], N = 32;
-      for (let i = 0; i <= N; i++) {
-        const t = i / N, a = -half - 0.1 + 2 * (half + 0.1) * t, yy = yb + dy + rise * Math.sin(Math.PI * t);
-        top.push(boxAt(0.3, 0.08, 2 * (half + 0.1) / N + 0.02, 0, yy, a, frame));
-      }
-      grp.add(new THREE.Mesh(mergeGeometries(top), edgeMat));
-    }
-    // sliding gates, pushed open behind the left pillar along the wall line
-    for (const s of [-1, 1]) {
-      const leafW = half, g = new THREE.PlaneGeometry(leafW, 2.3);
-      const uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * leafW / 1.1, uv.getY(i) * 2.3 / 1.1);
-      g.rotateY(-Math.PI / 2 - gate.ang);
-      const [x, z] = frame.to(0.9 + (s > 0 ? 0.25 : 0), -(half + PW + leafW / 2 + 0.2 + (s > 0 ? 0 : 0.1)));
-      g.translate(x, y + 1.15, z);
-      grp.add(new THREE.Mesh(g, steel));
-    }
-  } else {
-    // ordinary gate: plaster pillars with caps and a closed pair of steel leaves
-    const mat = addSnow(new THREE.MeshStandardMaterial({ color: 0xbdb19a, roughness: 0.9 }), 0.6, 0.9);
-    const parts = [];
-    for (const s of [-1, 1]) {
-      parts.push(boxAt(0.8, 3.0, 0.8, 0, y + 1.5, s * (half + 0.4), frame));
-      parts.push(boxAt(1.0, 0.18, 1.0, 0, y + 3.08, s * (half + 0.4), frame));
-    }
-    const m = new THREE.Mesh(mergeGeometries(parts), mat);
-    m.castShadow = m.receiveShadow = true;
-    grp.add(m);
-    const g = new THREE.PlaneGeometry(2 * half, 2.2);
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * half / 1.1, uv.getY(i) * 2.2 / 1.1);
-    g.rotateY(-Math.PI / 2 - gate.ang);
-    g.translate(gate.x, y + 1.1, gate.z);
-    grp.add(new THREE.Mesh(g, steel));
+  // ordinary gate: plaster pillars with caps and a closed pair of steel leaves
+  const mat = addSnow(new THREE.MeshStandardMaterial({ color: 0xbdb19a, roughness: 0.9 }), 0.6, 0.9);
+  const parts = [];
+  for (const s of [-1, 1]) {
+    parts.push(boxAt(0.8, 3.0, 0.8, 0, y + 1.5, s * (half + 0.4), frame));
+    parts.push(boxAt(1.0, 0.18, 1.0, 0, y + 3.08, s * (half + 0.4), frame));
   }
+  const m = new THREE.Mesh(mergeGeometries(parts), mat);
+  m.castShadow = m.receiveShadow = true;
+  grp.add(m);
+  const g = new THREE.PlaneGeometry(2 * half, 2.2);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * half / 1.1, uv.getY(i) * 2.2 / 1.1);
+  g.rotateY(-Math.PI / 2 - gate.ang);
+  g.translate(gate.x, y + 1.1, gate.z);
+  grp.add(new THREE.Mesh(g, steel));
   scene.add(grp);
 }
 
 // ---------- boundary wall ----------
 function buildBoundary(data, scene) {
   const ring = data.campus, gates = data.gates || [];
-  const gapFor = g => (g.main ? Math.max(g.w, 9) / 2 + 1.25 : Math.max(g.w, 5) / 2 + 0.85);
+  const inGap = (g, x, z) => { // the Main Gate brings its own granite walls
+    if (!g.main) return Math.hypot(x - g.x, z - g.z) < Math.max(g.w, 5) / 2 + 0.85;
+    const dx = x - g.x, dz = z - g.z, c = Math.cos(g.ang), s = Math.sin(g.ang), along = dz * c - dx * s;
+    return Math.abs(dx * c + dz * s) < 1.5 && along > GATE_SPAN[0] && along < GATE_SPAN[1];
+  };
   const H = 2.3, T = 0.28, PANEL = 3.2;
   const walls = [], caps = [], piers = [];
   const plaster = addSnow(new THREE.MeshStandardMaterial({ color: 0xbdb19a, roughness: 0.95 }), 0.7, 0.95);
@@ -423,7 +342,7 @@ function buildBoundary(data, scene) {
     for (let k = 0; k < n; k++) {
       const t0 = k / n, t1 = (k + 1) / n, tm = (t0 + t1) / 2;
       const mx = ax + (bx - ax) * tm, mz = az + (bz - az) * tm;
-      if (gates.some(g => Math.hypot(mx - g.x, mz - g.z) < gapFor(g))) continue;
+      if (gates.some(g => inGap(g, mx, mz))) continue;
       if (waterAt(mx, mz) !== null) continue;
       const gy = heightAt(mx, mz), pl = len / n;
       const geo = (w, h, d, y) => new THREE.BoxGeometry(w, h, d).rotateY(-ang).translate(mx, y, mz);
@@ -711,7 +630,8 @@ function buildCricket(data, scene) {
 // ---------- amphitheatre ----------
 // Seen on the imagery: a circle of about 16.6 m, one half pale steps, the other a brown floor. TIERS and RISE are assumed.
 const TIERS = 4, RISE = 0.38, PIT = 2.9;
-/** Places to sit (life.js): [{x, y, z, h}], h = heading. Filled by buildAmphitheatre and buildYard (yard: chairs in the canteen yard). */
+/** Places to sit (life.js): [{x, y, z, h}], h = heading. Filled by buildAmphitheatre buildYard (yard: chairs in the canteen yard)
+ * and buildParks (sit: false = standing). */
 export const seats = [];
 export const stage = { on: false, x: 0, y: 0, z: 0, h: 0 };
 
@@ -895,6 +815,7 @@ export function updateFlag(dt) {
 export function buildLandmarks(data, scene) {
   for (const f of data.flags || []) buildFlag(f, scene);
   if (data.amphi) buildAmphitheatre(data.amphi, scene);
+  buildParks(data, scene, seats, night);
   if (data.yard) buildYard(data.yard, scene, { seats, night, selfLit });
   for (const a of data.areas) if (a.k === 'track') buildStadium(a, data, scene);
   buildCourts(data, scene);

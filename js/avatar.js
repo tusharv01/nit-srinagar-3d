@@ -1,4 +1,4 @@
-// The visitor's own figure in Walk mode: on foot, on a cycle, on a motorbike or in a small car.
+// The visitor's own figure in Walk mode: on foot, on a cycle, on the luxury bike or in the luxury car.
 // - the figure is jointed: legs and arms reach for the ground, the pedals or the handlebar (two-bone reach below)
 // - the camera follows behind and swings back by itself after a drag; V switches to the visitor's own eyes
 // - vehicles are kept off the sports grounds and out of the boundary wall, and are slow off the roads
@@ -11,8 +11,8 @@ import { fields } from './landmarks.js';
 import { crosses, rails } from './rails.js';
 import { pointInRing } from './geo.js';
 import { loadHero } from './hero.js';
-import { blobMaterial, carAt, carGeometry, tint } from './life.js';
-import { buildFighter, buildTourer } from './luxury.js';
+import { blobMaterial, carAt, tint } from './life.js';
+import { buildBike, buildSaloon } from './luxury.js';
 import { blocked, freeSpot, look, setDriver, walker } from './controls.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -21,10 +21,8 @@ const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, V = (x = 0, y 
 const RIDES = {
   foot: { name: 'On foot', back: 5.4, up: 1.05, eye: 1.62 },
   cycle: { name: 'Cycle', max: 7, fast: 11, off: 4.5, acc: 3.2, brake: 7, base: 1.08, turn: 0.62, r: 0.32, body: [-0.6, 0, 0.6], back: 6.2, up: 1.0, eye: 1.68, lean: true, blob: [0.9, 2.1] },
-  bike: { name: 'Motorbike', max: 14, fast: 25, off: 6, acc: 7.5, brake: 13, base: 1.38, turn: 0.55, r: 0.4, body: [-0.75, 0, 0.75], back: 6.6, up: 1.0, eye: 1.58, lean: true, blob: [1.1, 2.5] },
-  car: { name: 'Car', max: 14, fast: 25, off: 5, acc: 6, brake: 13, base: 2.38, turn: 0.55, r: 0.8, body: [-1.2, 0, 1.2], back: 8.4, up: 1.1, eye: 1.28, blob: [2.6, 5], car: true, seat: [0.1, -0.35], nose: 1.9 },
-  superbike: { name: 'Luxury bike', like: 'Inspired by the Neiman Marcus Limited Edition Fighter', max: 18, fast: 36, off: 7, acc: 12, brake: 17, base: 1.6, turn: 0.55, r: 0.42, body: [-0.85, 0, 0.85], back: 6.6, up: 1.0, eye: 1.5, lean: true, blob: [1.2, 2.7] },
-  supercar: { name: 'Luxury car', like: 'Inspired by the Rolls-Royce La Rose Noire Droptail', max: 18, fast: 36, off: 6, acc: 10, brake: 17, base: 3.1, turn: 0.62, r: 0.98, body: [-1.7, -0.6, 0.6, 1.7], back: 9, up: 1.0, eye: 1.3, blob: [3.1, 6.3], car: true, open: true, seat: [-0.42, -0.37], nose: 2.6 },
+  superbike: { name: 'Luxury bike', max: 18, fast: 36, off: 7, acc: 12, brake: 17, base: 1.6, turn: 0.55, r: 0.42, body: [-0.85, 0, 0.85], back: 6.6, up: 1.0, eye: 1.5, lean: true, blob: [1.2, 2.7] },
+  supercar: { name: 'Luxury car', max: 18, fast: 36, off: 6, acc: 11, brake: 17, base: 2.9, turn: 0.62, r: 0.93, body: [-1.55, -0.55, 0.55, 1.55], back: 8.4, up: 1.0, eye: 1.2, blob: [2.9, 5.8], car: true, open: true, seat: [-0.4, -0.38], nose: 2.45 }, // `open`: the driver can be seen
 };
 const HIPS = 0.94; // height of the hip joints when standing
 const me = { on: false, ride: 'foot', x: 0, z: 0, y: 0, h: 0, v: 0, steer: 0, step: 0, spin: 0, roll: 0, pitch: 0, first: false, reach: 4, off: false };
@@ -44,10 +42,10 @@ function fetchFigure() {
   }).catch(e => { loading = null; console.warn('The figure could not be loaded', e); });
 }
 
-/** On the motorbikes the figure wears a helmet; in the cars the satchel is put away. */
+/** On the bike the figure wears a helmet; in the car the satchel is put away. */
 function dressUp() {
   if (!fig) return;
-  const { meshes: m } = fig, helmet = me.ride === 'bike' || me.ride === 'superbike';
+  const { meshes: m } = fig, helmet = me.ride === 'superbike';
   m.bag.visible = m.buckles.visible = !RIDES[me.ride].car;
   fig.helmet.visible = helmet; m.hair.visible = m.locks.visible = !helmet;
 }
@@ -101,43 +99,9 @@ function buildVehicles() {
     g.add(crank); g.crank = crank;
     g.seat = V(0, 1.03, -0.2); g.leanBody = 0.16; g.grip = V(0.272, 1.03, 0.16); g.lampY = 0.9;
   }
-  { // a single-cylinder motorbike
-    const g = rides.bike = vehicle(), K = 0x17191c, C = 0xc9ced3, P = 0x6d1119, E = 0x8d9298;
-    const f = [ball(0.2, 0.8, 0.72, 1.42, 0, 0.87, 0.16, P), tint(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 12).translate(0, 1.018, 0.2), C), box(0.24, 0.09, 0.42, 0, 0.81, -0.24, 0x211a17), box(0.2, 0.08, 0.3, 0, 0.84, -0.56, 0x211a17),
-      box(0.26, 0.24, 0.34, 0, 0.42, 0.02, E), tint(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 18).rotateZ(Math.PI / 2).translate(0.14, 0.4, 0.05), C), tint(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 18).rotateZ(Math.PI / 2).translate(-0.14, 0.4, -0.02), C),
-      tube([0, 0.95, 0.44], [0, 0.4, 0.3], 0.022, K), tube([0, 0.76, 0.34], [0, 0.74, -0.7], 0.022, K), tube([0, 0.32, 0.28], [0, 0.32, -0.2], 0.02, K), guard(0.37, 0.15, -1.7, 0.75, 0.32, -0.68, P), box(0.16, 0.1, 0.02, 0, 0.5, -1.02, 0xf0c23a)];
-    for (let i = 0; i < 6; i++) f.push(box(0.2 - i * 0.004, 0.014, 0.21, 0, 0.56 + i * 0.03, 0.1, i % 2 ? E : 0x6f757b));
-    for (const s of [1, -1]) f.push(box(0.03, 0.2, 0.26, s * 0.12, 0.62, -0.26, P), tube([s * 0.1, 0.36, -0.1], [s * 0.1, 0.32, -0.68], 0.02, K), tube([s * 0.12, 0.74, -0.55], [s * 0.11, 0.34, -0.66], 0.024, C), tube([s * 0.1, 0.32, 0.14], [s * 0.26, 0.32, 0.14], 0.014, K), ball(0.03, 1, 1, 1, s * 0.15, 0.7, -0.86, 0xe07b1e));
-    f.push(tube([-0.08, 0.6, 0.2], [-0.17, 0.34, 0.26], 0.02, C), tube([-0.17, 0.34, 0.26], [-0.19, 0.28, -0.25], 0.02, C), tube([-0.19, 0.28, -0.25], [-0.2, 0.36, -0.95], 0.04, C, 12));
-    g.add(mesh(flat(f)));
-    lamp(0.05, 0, 0.66, -1.03, tailMat, g);
-    const w = spokedWheel(0.32, 0.048, 1.05, 24);
-    g.wheels.push({ o: at(mesh(w), 0, 0.32, -0.68), r: 0.32 }); g.add(g.wheels[0].o);
-    const fork = at(new THREE.Group(), 0, 0, 0.47), h = [guard(0.36, 0.12, -0.75, 0.8, 0.32, 0.23, P), tube([-0.13, 1.03, -0.03], [0.13, 1.03, -0.03], 0.014, C), ball(0.1, 1, 1, 0.95, 0, 0.93, 0.08, K), tint(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 14).rotateX(-0.9).translate(0, 1.045, 0.03), K)];
-    for (const s of [1, -1]) h.push(tube([s * 0.085, 1.0, 0.0], [s * 0.075, 0.32, 0.23], 0.022, C), tube([s * 0.13, 1.03, -0.03], [s * 0.3, 1.07, -0.1], 0.013, C), tube([s * 0.3, 1.07, -0.1], [s * 0.41, 1.05, -0.17], 0.02, 0x1c1c1c), tube([s * 0.24, 1.06, -0.07], [s * 0.31, 1.24, -0.02], 0.007, C), ball(0.055, 1.1, 0.8, 0.3, s * 0.31, 1.27, -0.02, K), ball(0.03, 1, 1, 1, s * 0.15, 0.88, 0.08, 0xe07b1e));
-    fork.add(mesh(flat(h)));
-    lamp(0.088, 0, 0.93, 0.155, lampMat, fork);
-    const fw = at(mesh(w), 0, 0.32, 0.23); fork.add(fw); g.wheels.push({ o: fw, r: 0.32 });
-    g.add(fork); g.fronts.push(fork);
-    g.seat = V(0, 0.93, -0.24); g.leanBody = 0.1; g.grip = V(0.36, 1.09, 0.33); g.foot = V(0.2, 0.42, 0.14); g.lampY = 0.93;
-  }
-  { // a hatchback, like the ones on the campus roads, with wheels that turn
-    const g = rides.car = vehicle();
-    const body = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xb3262e, roughness: 0.3, metalness: 0.25 });
-    g.add(mesh(carGeometry(false), body));
-    for (const s of [1, -1]) { lamp(0.13, s * 0.6, 0.7, 1.87, lampMat, g); lamp(0.1, s * 0.66, 0.78, -1.89, tailMat, g); }
-    const parts = [tint(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 24).rotateZ(Math.PI / 2), 0x17181a), tint(new THREE.CylinderGeometry(0.2, 0.2, 0.212, 20).rotateZ(Math.PI / 2), 0x3a3e44)];
-    for (let i = 0; i < 5; i++) parts.push(tint(new THREE.BoxGeometry(0.222, 0.19, 0.055).translate(0, 0.1, 0).rotateX(i * 1.2566), 0xc9ced3));
-    const w = flat(parts);
-    for (const s of [1, -1]) for (const z of [-1.18, 1.2]) {
-      const hub = at(new THREE.Group(), s * 0.75, 0.31, z), o = mesh(w);
-      hub.add(o); g.add(hub); g.wheels.push({ o, r: 0.31 });
-      if (z > 0) g.fronts.push(hub);
-    }
-  }
   const kit = { tube, box, ball, flat, mesh, lamp, lampMat, tailMat, at };
-  buildFighter({ ...kit, g: rides.superbike = vehicle() });
-  buildTourer({ ...kit, g: rides.supercar = vehicle() });
+  buildBike({ ...kit, g: rides.superbike = vehicle() });
+  buildSaloon({ ...kit, g: rides.supercar = vehicle() });
 }
 
 /** Light on the road ahead: a small sheet laid over the ground, so it follows slopes. */
@@ -347,6 +311,7 @@ function place(dt, t) {
     for (const w of g.wheels) w.o.rotation.x = me.spin / w.r;
     for (const w of g.fronts) w.rotation.y = -me.steer;
   } else me.pitch = 0;
+  if (g?.glass) g.glass.visible = !me.first; // clear view from the driver's seat
   root.position.set(me.x, me.y, me.z);
   root.rotation.set(me.pitch, me.h, me.roll, 'YXZ');
   for (const k in rides) rides[k].visible = k === me.ride && !(me.first && R.car && !R.open);
@@ -441,5 +406,6 @@ function glow() {
 export function setAvatarNight(n) {
   if (!beam) return;
   dusk = n; glow();
+  rides.supercar.paint.emissiveIntensity = n * 0.25; // so its shape still shows after dark
   beam.material.opacity = n * 0.55; lampMat.emissiveIntensity = n * 2.2; tailMat.emissiveIntensity = 0.1 + n * 1.2;
 }

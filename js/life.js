@@ -11,6 +11,7 @@ import { surfaceAt } from './terrain.js';
 import { addSnow, footprints } from './world.js';
 import { orientedBox, pointInRing } from './geo.js';
 import { cast, dress, wardrobe } from './clothes.js';
+import { buildGuards, setGuardsNight, setGuardsSeason, updateGuards } from './guards.js';
 import { buildShikaras, updateShikaras } from './shikara.js';
 
 const rng = seed => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -160,7 +161,7 @@ export function buildLife(data, scene, scale = 1) {
     people.push(m);
     if (R() < 0.35 && i + 1 < nWalk) { people.push({ ...m, off: m.off + (m.off > 0 ? 0.75 : -0.75), mate: m }); i++; } // friends walk side by side
   }
-  for (const name of ['Fountain', 'Central Library', 'Primary Health Centre', 'Canteen', 'Shahid Shop', 'CSE and ECE Departments', 'Main Gate', 'Chenab Hostel', 'Jhelum Hostel', 'Girls Hostel', 'Cricket Ground']) {
+  for (const name of ['Fountain', 'Central Library', 'Primary Health Centre', 'Canteen', 'Shahid Shop', 'CSE and ECE Departments', 'Chenab Hostel', 'Jhelum Hostel', 'Girls Hostel', 'Cricket Ground']) {
     const p = data.pois.find(q => q.n === name);
     if (!p) continue;
     let best = -1, bd = 70;
@@ -208,6 +209,7 @@ export function buildLife(data, scene, scale = 1) {
   group.add(carMesh, carBlob);
 
   buildShikaras(data, scene, scale);
+  buildGuards(data, group);
   parkCars(data, scene, carGeo, addSnow(carMat(), 0.75, 0.97));
 }
 
@@ -282,6 +284,7 @@ export function updateLife(dt, camera, me) {
   if (!group.visible || dt <= 0) return;
   const t = performance.now() / 1000;
   updateShikaras(dt, t);
+  updateGuards(t, camera, dt, me);
   for (const p of people) if (!p.still && !p.mate) advance(p, adj, dt);
   for (const p of people) if (p.mate) Object.assign(p, { a: p.mate.a, b: p.mate.b, s: p.mate.s, h: p.mate.h, x: p.mate.x + Math.cos(p.mate.h) * 0.75, z: p.mate.z - Math.sin(p.mate.h) * 0.75 });
   const out = wet || season === 'winter'; // nobody sits in the snow or rain; hot tea keeps the canteen yard busy in winter
@@ -327,7 +330,7 @@ export function updateLife(dt, camera, me) {
   carMesh.instanceMatrix.needsUpdate = carBlob.instanceMatrix.needsUpdate = true;
 }
 
-export function setLifeSeason(s) { season = s; if (people.length) dress(people, parts, s); }
+export function setLifeSeason(s) { season = s; setGuardsSeason(s); if (people.length) dress(people, parts, s); }
 /** Fewer people about after dark, and nobody sitting outside in the rain. */
-export function setLifeNight(n, rain) { nightness = n; wet = rain; }
+export function setLifeNight(n, rain) { nightness = n; setGuardsNight(n); wet = rain; }
 export const lifeStats = () => ({ people: people.length, cars: cars.length, parked: parked?.count ?? 0 });

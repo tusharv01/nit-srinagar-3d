@@ -331,8 +331,8 @@ function buildTouchPad() {
   });
 }
 
-// ---------- walk mode: on foot, cycle, motorbike, car ----------
-const KINDS = ['foot', 'cycle', 'bike', 'superbike', 'car', 'supercar'];
+// ---------- walk mode: on foot, cycle, luxury bike, luxury car ----------
+const KINDS = ['foot', 'cycle', 'superbike', 'supercar'];
 function rideHint(kind) {
   const touch = document.body.classList.contains('touch');
   if (kind === 'foot') return touch ? 'Walking · arrows to move, drag to look round' : 'Walking · WASD or arrows to move, drag to look round, Shift to run';
@@ -348,7 +348,7 @@ function initRides() {
     if (me.on && me.ride !== 'foot') track(`Ride: ${RIDE_INFO[me.ride].name ?? me.ride}`);
     document.querySelectorAll('[data-ride]').forEach(b => b.classList.toggle('on', b.dataset.ride === me.ride));
     $('r-view').classList.toggle('on', me.first);
-    if (me.ride !== kind) { const r = RIDE_INFO[me.ride]; hint((r.like ? `${r.like}. ` : '') + (moved ? `${r.name} waiting on the nearest road. ` : '') + (r.like ? '' : rideHint(me.ride))); }
+    if (me.ride !== kind) { const r = RIDE_INFO[me.ride]; hint((moved ? `${r.name} waiting on the nearest road. ` : '') + rideHint(me.ride)); }
     kind = me.ride;
   });
 }

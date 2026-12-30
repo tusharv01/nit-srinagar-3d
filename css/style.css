@@ -182,7 +182,7 @@ body:has(#guide:not(.hidden)) #hint { bottom: 146px; }
 .pin.start { background: #4fc38a; color: #082014; }
 .pin.end { background: var(--accent); color: #1a1205; }
 
-/* ---------- walk mode: on foot, cycle, motorbike, car ---------- */
+/* ---------- walk mode: on foot, cycle, luxury bike, luxury car ---------- */
 #rides { display: none; position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 11; align-items: center; gap: 5px; padding: 6px 8px; font-size: 13px; }
 body[data-mode="walk"]:not(.touring) #rides { display: flex; }
 #rides button { display: flex; align-items: center; gap: 6px; padding: 5px 9px; white-space: nowrap; }
