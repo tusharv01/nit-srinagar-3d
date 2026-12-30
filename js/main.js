@@ -262,14 +262,16 @@ async function goLive() {
 
 // ---- adaptive resolution: keep ~50 fps by trading pixels, never below 0.75x ----
 // If even the lowest setting is no faster, pixels are not the problem (a 30 fps screen or battery saver): go back to sharp.
-let ratio = Q.ratio, slow = 0, fast = 0, pace = 0, paceFull = 0, locked = false;
+// Called before drawing, never after: a new size wipes the canvas, and the screen would blink black.
+let ratio = Q.ratio, slow = 0, fast = 0, pace = 0, paceFull = 0, locked = false, settle = 1.5, patience = 240;
 function adapt(dt) {
   if (locked) return;
+  if ((settle -= dt) > 0) return; // the first moments are always uneven, while shaders and the avatar load
   pace += (dt - pace) * 0.05;
   if (dt > 1 / 40) { slow++; fast = 0; } else if (dt < 1 / 58) { fast++; slow = 0; }
-  if (slow > 40 && ratio > 0.75) { if (ratio === Q.ratio) paceFull = pace; ratio = Math.max(0.75, ratio - 0.15); applyRatio(); slow = 0; }
+  if (slow > 40 && ratio > 0.75) { if (ratio === Q.ratio) paceFull = pace; ratio = Math.max(0.75, ratio - 0.35); applyRatio(); slow = 0; patience *= 3; } // few, large steps, and slower to try again each time
   else if (slow > 80 && pace > paceFull * 0.88) { ratio = Q.ratio; locked = true; applyRatio(); }
-  if (fast > 240 && ratio < Q.ratio) { ratio = Math.min(Q.ratio, ratio + 0.1); applyRatio(); fast = 0; }
+  if (fast > patience && ratio < Q.ratio) { ratio = Math.min(Q.ratio, ratio + 0.35); applyRatio(); fast = 0; }
 }
 function applyRatio() {
   renderer.setPixelRatio(ratio);
@@ -333,20 +335,24 @@ async function boot() {
 
 const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
 const clock = new THREE.Clock();
-const focus = new THREE.Vector3();
+const focus = new THREE.Vector3(), lightX = new THREE.Vector3(), lightY = new THREE.Vector3();
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
+  adapt(dt);
   updateRide(dt);
   updateLocate(dt, camera);
   updateControls(dt);
+  // from high up nothing is close: a farther near plane gives the depth buffer enough precision to keep roads from flickering through the ground
+  const near = Math.max(0.5, Math.min(8, (camera.position.y - heightAt(camera.position.x, camera.position.z) - 30) * 0.05));
+  if (Math.abs(near - camera.near) > camera.near * 0.02) { camera.near = near; camera.updateProjectionMatrix(); }
   // shadow frustum follows what the user is looking at; snapped to texels to avoid shimmering
   const orbit = getOrbit();
   shadowSpan(MOBILE ? (orbit.enabled ? 300 : 170) : orbit.enabled ? 420 : camera.position.y < 45 ? 190 : 420);
   focus.copy(orbit.enabled ? orbit.target : camera.position);
-  const texel = (2 * S) / sun.shadow.mapSize.x, snap = texel * Math.ceil(20 / texel); // move in ~20 m steps
-  focus.x = Math.round(focus.x / snap) * snap;
-  focus.z = Math.round(focus.z / snap) * snap;
-  focus.y = Math.round(focus.y / 20) * 20;
+  const texel = (2 * S) / sun.shadow.mapSize.x, snap = texel * Math.ceil(20 / texel); // move in ~20 m steps, along the shadow map's own axes
+  lightX.set(sunDir.z, 0, -sunDir.x).normalize(); lightY.crossVectors(sunDir, lightX).normalize();
+  const u = Math.round(focus.dot(lightX) / snap) * snap, v = Math.round(focus.dot(lightY) / snap) * snap, d = Math.round(focus.dot(sunDir) / 20) * 20;
+  focus.set(0, 0, 0).addScaledVector(lightX, u).addScaledVector(lightY, v).addScaledVector(sunDir, d);
   if (!focus.equals(sun.target.position)) dirtyShadows();
   sun.target.position.copy(focus);
   sun.position.copy(focus).addScaledVector(sunDir, 1500);
@@ -365,7 +371,6 @@ function loop() {
   updateLandmarks(camera);
   updateUI(dt);
   draw();
-  adapt(dt);
 }
 
 addEventListener('resize', () => {
