@@ -94,6 +94,7 @@ body.touch .panel { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 #tools button.live:not(.on) { color: #6fb0ff; }
 #tools svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #tools #needle { width: 22px; height: 22px; stroke: none; }
+#v-sound:not(.on) .waves, #v-sound.on .mute { display: none; }
 #v-show, #v-skip { display: none; position: fixed; right: 14px; bottom: 26px; z-index: 12; background: var(--bg); }
 body.clean #v-show, body.opening #v-skip { display: block; }
 /* clean view and opening flight: everything goes except the map credit, which the OpenStreetMap licence requires */
@@ -236,6 +237,7 @@ body.touch:not([data-mode="orbit"]) #chips { display: none; } /* the pad needs t
   #rides b, #rides i { display: none; }
   #r-speed { position: absolute; left: 2px; top: -21px; min-width: 0; font-size: 13px; color: #fff; text-shadow: 0 1px 3px #000; }
   body[data-mode="walk"] #card { bottom: 270px; }
+  body:not([data-mode="orbit"]) #v-replay { display: none; } /* room for the steering buttons */
   body[data-mode="walk"] #guide { bottom: 284px; } /* above the steering buttons */
   body[data-mode="walk"]:has(#guide:not(.hidden)) #hint { bottom: 354px; }
   #card .x, #dir .x { padding: 6px 13px; font-size: 17px; }

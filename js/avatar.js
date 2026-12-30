@@ -144,7 +144,7 @@ function onto(s, x, z) { // nearest point of a road piece
   const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], t = clamp(((x - s.a[0]) * dx + (z - s.a[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1), px = s.a[0] + dx * t, pz = s.a[1] + dz * t;
   return { x: px, z: pz, d: Math.hypot(px - x, pz - z), h: Math.atan2(dx, dz) };
 }
-const onWay = (x, z, slack = 0.5) => (ways.get(cell(x, z)) ?? []).some(s => onto(s, x, z).d < s.w + slack);
+export const onWay = (x, z, slack = 0.5) => (ways.get(cell(x, z)) ?? []).some(s => onto(s, x, z).d < s.w + slack);
 const inCampus = (x, z) => pointInRing(x, z, campus);
 const trunkAt = (x, z, r) => (trunks.get(cell(x, z)) ?? []).some(t => Math.hypot(t[0] - x, t[1] - z) < r + t[2]);
 const onGrounds = (x, z) => fields.some(f => { // vehicles stay off the pitches and courts

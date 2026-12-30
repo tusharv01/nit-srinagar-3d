@@ -23,6 +23,7 @@ import { buildPlayers, setPlayersSeason, setPlayersSky, updatePlayers } from './
 import { initView, maybeOpening, updateView } from './view.js';
 import { batchStatic, lightenFine } from './batch.js';
 import { crowd } from './crowd.js';
+import { initSound, updateSound } from './sound.js';
 import { isWeak, lightSky, simplify } from './lite.js';
 import { createSnow, updateSnow, setSnowVisible } from './snow.js';
 
@@ -362,6 +363,7 @@ async function boot() {
   initUI({ data, scene, camera, renderer });
   initRide(scene);
   initView({ data, camera, renderer, draw });
+  initSound(data, () => ({ season, hour, day: 1 - su.uNight.value, camera }), hint);
   $('time').value = hour;
   setSeason(season);
   performance.mark('season');
@@ -429,6 +431,7 @@ function loop() {
   updateView();
   updateLandmarks(camera);
   updateUI(dt);
+  updateSound(dt);
   draw();
 }
 
