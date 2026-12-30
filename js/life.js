@@ -19,7 +19,8 @@ const R = rng(20011), pickOf = a => a[Math.floor(R() * a.length)];
 
 const PAINT = [0xf4f4f2, 0xf4f4f2, 0xd9dcdf, 0x9aa1a8, 0x3a3e44, 0xa3262b, 0x274a7d, 0xc9b48f];
 
-const people = [], cars = [];
+export const people = [];
+const cars = [];
 let guitar = null, wet = false;
 const wide = new Set(); // graph edges that are roads rather than footpaths
 let group, blob, carMesh, carBlob, parked, adj = [], node = [], roadAdj = [], parts = {}, season = 'winter', nightness = 0, seen;

@@ -36,6 +36,7 @@ export function initControls(cam, element) {
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     keys.add(e.code);
+    if (e.code === 'Space' && !e.repeat && mode === 'walk') driver.jump();
     if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code) && mode !== 'orbit') e.preventDefault();
   });
   addEventListener('keyup', e => keys.delete(e.code));

@@ -2,7 +2,7 @@
 //  - winter: long woollen pherans, wide sleeves, some hands tucked inside, some carrying a kangri (wicker fire pot)
 //  - warm months: women in light embroidered pherans; men in khan dress (long shirt and loose trousers), often with a waistcoat
 //  - headscarves, skullcaps, karakul caps and pashmina shawls on some, bare heads on others
-//  - modern: jeans with T-shirts, shirts and kurtis; padded jackets, beanies and mufflers in winter
+//  - modern: jeans with T-shirts and shirts; padded jackets, beanies and mufflers in winter
 // Every garment is one instanced mesh; dress() decides who wears what in a season and sets the colours.
 import * as THREE from 'three';
 import { Pack } from './crowd.js';
@@ -98,6 +98,9 @@ const SKIN = [0xd3a37e, 0xc99873, 0xdfb692, 0xb9835c], BAG = [0x24272e, 0x35507a
 export function wardrobe(n, group) {
   const cloth = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
   const mixed = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
+  const denim = mixed.clone(); // the trainers keep their own light colour: only the white parts take the colour of the jeans
+  denim.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n if ( color.r < 0.98 ) vColor.xyz = color.xyz;'); };
+  denim.customProgramCacheKey = () => 'denim';
   const thread = new THREE.MeshStandardMaterial({ map: needlework(), alphaTest: 0.22, roughness: 0.45, metalness: 0.25, side: THREE.DoubleSide });
   const ember = new THREE.MeshBasicMaterial({ color: 0xff6a1c });
   const parts = {};
@@ -135,7 +138,7 @@ export function wardrobe(n, group) {
   part('cap', mergeGeometries([new THREE.SphereGeometry(0.126, 12, 6, 0, 6.3, 0, 1.45).scale(0.95, 0.95, 1.03).translate(0, 1.672, -0.006), new THREE.CylinderGeometry(0.09, 0.09, 0.014, 12, 1, false, -1.5, 3).translate(0, 1.688, 0.1)]));
   part('muffler', mergeGeometries([new THREE.TorusGeometry(0.095, 0.042, 7, 14).rotateX(Math.PI / 2).scale(1.05, 1.1, 1).translate(0, 1.485, 0.005), new THREE.CylinderGeometry(0.045, 0.05, 0.36, 8).scale(1, 1, 0.45).translate(0.06, 1.28, 0.165)]));
   for (const s of 'LR') {
-    part('jean' + s, jean(), mixed);
+    part('jean' + s, jean(), denim);
     part('sleeve' + s, mergeGeometries([limb(0.076, 0.078, 0.22), new THREE.SphereGeometry(0.076, 8, 6).scale(1, 0.8, 1)]));
     part('bare' + s, limb(0.046, 0.036, 0.54));
   }
@@ -144,11 +147,27 @@ export function wardrobe(n, group) {
   return parts;
 }
 
+/** Shares out modern clothes so that the split holds for the whole crowd and within every group of people standing or sitting together. */
+function shareStyles(people) {
+  let all = 0;
+  people.forEach((p, i) => {
+    const count = r => { let n = 0, m = 0; for (let j = 0; j < i; j++) { const q = people[j]; if (q.still && Math.hypot(p.x - q.x, p.z - q.z) < r) { n++; m += q.modern; } } return (n + 1) * MODERN - m; };
+    let here = 0.5; // a circle of friends first (2.6 m), then everyone about (9 m)
+    if (p.still) { here = count(2.6); if (Math.abs(here - 0.5) < 0.3) here = count(9); }
+    const whole = (i + 1) * MODERN - all; // how many more are due, here and overall
+    p.modern = (Math.abs(here - 0.5) > 0.3 ? here : whole) > 0.49 ? 1 : 0;
+    all += p.modern;
+  });
+  for (let i = people.length - 1, due = Math.round(people.length * MODERN) - all; i >= 0 && due; i--) if (!people[i].still && p01(due) === 1 - people[i].modern) { people[i].modern = p01(due); due -= Math.sign(due); } // settle the last few among the walkers
+}
+const p01 = d => (d > 0 ? 1 : 0);
+
 /** Gives each person a character that stays the same all year. */
 export function cast(people, R) {
+  shareStyles(people);
   const pick = a => a[Math.floor(R() * a.length)];
-  for (const [i, p] of people.entries()) {
-    const modern = Math.floor((i + 1) * MODERN) > Math.floor(i * MODERN); // evenly spread, so the share holds for any crowd size
+  for (const p of people) {
+    const modern = !!p.modern;
     const w = R() < 0.45, elder = !modern && !w && R() < 0.4;
     const light = pick(LIGHT_W), khan = pick(KHAN);
     p.who = {
@@ -189,16 +208,16 @@ export function dress(people, parts, season) {
 }
 
 function modernDress(p, i, parts, cold, cool, c) {
-  const o = p.who, jacket = cold || (cool && o.style < 0.45), kurti = !jacket && o.w && o.style > 0.5, tee = !jacket && !o.w && o.style < 0.65;
+  const o = p.who, jacket = cold || (cool && o.style < 0.45), tee = !jacket && o.style < (o.w ? 0.4 : 0.65);
   p.pot = p.tucked = false;
-  p.on = new Set(['head', 'jeanL', 'jeanR', 'handL', 'handR', jacket ? 'puffer' : kurti ? 'kurta' : 'shirt', o.hood && o.head < 0.6 ? 'hood' : o.w ? 'longHair' : 'hair']);
+  p.on = new Set(['head', 'jeanL', 'jeanR', 'handL', 'handR', jacket ? 'puffer' : 'shirt', o.hood && o.head < 0.3 ? 'hood' : o.w ? 'longHair' : 'hair']);
   for (const s of 'LR') if (tee) p.on.add('sleeve' + s).add('bare' + s); else p.on.add('arm' + s);
   if (o.beard) p.on.add('beard');
   if (cold && !p.on.has('hood')) { if (o.head > 0.5) p.on.add('beanie'); if (o.shawl < 0.55) p.on.add('muffler'); }
   if (!cold && !o.w && o.head < 0.18) p.on.add('cap');
   if (o.bag || o.pot < 0.25) p.on.add('bag');
   const body = jacket ? o.jacket : o.top;
-  const col = { puffer: body, shirt: body, kurta: body, armL: body, armR: body, sleeveL: body, sleeveR: body, head: o.skin, handL: o.skin, handR: o.skin, bareL: o.skin, bareR: o.skin,
+  const col = { puffer: body, shirt: body, armL: body, armR: body, sleeveL: body, sleeveR: body, head: o.skin, handL: o.skin, handR: o.skin, bareL: o.skin, bareR: o.skin,
     hair: 0x17120f, longHair: 0x17120f, beard: 0x17120f, hood: o.scarf, beanie: o.knit, muffler: o.shawlC, cap: o.jacket, bag: o.bagC, jeanL: o.jeans, jeanR: o.jeans };
   for (const k in parts) parts[k].setColorAt(i, k in col ? c.set(col[k]) : WHITE);
 }

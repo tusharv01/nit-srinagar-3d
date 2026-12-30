@@ -24,8 +24,27 @@ export function heightAt(x, z) {
   return v ?? sampleGrid(D.far, x, z) ?? 0;
 }
 
+// Dal Lake's outline has hundreds of points, and this is asked for every person in every frame. So the land is divided into
+// squares: one without a shoreline is all water or all land, and its answer is kept. Only squares on a shore are worked out in full.
+const SQ = 16, kept = new Map(), shore = new Set();
+const square = (x, z) => (Math.floor(x / SQ) + 8192) * 16384 + Math.floor(z / SQ) + 8192;
+function findShores() {
+  kept.clear(); shore.clear();
+  for (const w of waters) for (const ring of [w.p, ...w.o]) ring.forEach(([x1, z1], i) => {
+    const [x0, z0] = ring.at(i - 1), n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 8) + 1;
+    for (let k = 0; k <= n; k++) for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) shore.add(square(x0 + (x1 - x0) * k / n + u * SQ, z0 + (z1 - z0) * k / n + v * SQ));
+  });
+}
+
 /** Water surface level if (x, z) is on a lake, else null. */
 export function waterAt(x, z) {
+  const k = square(x, z);
+  if (shore.has(k)) return findWater(x, z);
+  let w = kept.get(k);
+  if (w === undefined) kept.set(k, w = findWater(x, z));
+  return w;
+}
+function findWater(x, z) {
   for (const w of waters) {
     if (x < w.b[0] || x > w.b[2] || z < w.b[1] || z > w.b[3]) continue;
     if (pointInRing(x, z, w.p) && !w.o.some(h => pointInRing(x, z, h))) return w.lvl;
@@ -47,6 +66,7 @@ export function surfaceAt(x, z) {
 export function initTerrain(data) {
   D = data;
   waters = data.areas.filter(a => a.k === 'water').map(a => ({ ...a, b: bbox(a.p) }));
+  findShores();
 }
 
 // ---- season palettes for land cover ----

@@ -8,7 +8,7 @@ import { FinishPass, installFinish } from './post.js';
 import { initTerrain, buildTerrain, setTerrainSeason, groundInfo, heightAt, updateWater } from './terrain.js';
 import { buildWorld, setWorldSeason, setWet, setNight, updateLOD, updateFountains, quality } from './world.js';
 import { updateForest, wind } from './trees.js';
-import { buildGrass, setGrassSeason, updateGrass } from './grass.js';
+import { buildGrass, setGrassSeason, updateGrass, thinGrass } from './grass.js';
 import { planParks } from './park.js';
 import { buildLandmarks, updateFlag, setLandmarksNight, updateLandmarks } from './landmarks.js';
 import { initControls, updateControls, getMode, getOrbit } from './controls.js';
@@ -274,9 +274,28 @@ function adapt(dt) {
   if (fast > patience && ratio < Q.ratio) { ratio = Math.min(Q.ratio, ratio + 0.35); applyRatio(); fast = 0; }
 }
 function applyRatio() {
+  const full = ratio === Q.ratio; // a slower computer also gets half the grass blades and lighter edge smoothing, which hardly show
+  thinGrass(full ? 1 : 0.5);
+  if (composer) composer.renderTarget1.samples = composer.renderTarget2.samples = full ? 4 : 2;
   renderer.setPixelRatio(ratio);
   composer?.setPixelRatio(ratio);
   composer?.setSize(innerWidth, innerHeight);
+}
+
+/** Gets an object's shaders ready in the background, so that nothing stands still when it is first drawn. */
+async function warm(object) {
+  const before = renderer.getRenderTarget();
+  renderer.setRenderTarget(composer?.renderTarget1 ?? null); // shaders differ with where they draw to
+  const ready = renderer.compileAsync(object, camera, scene);
+  renderer.setRenderTarget(before);
+  await Promise.race([ready, new Promise(r => setTimeout(r, 12000))]);
+}
+/** The same for something that arrives later: its pictures too, one per frame, so the view keeps moving. */
+async function warmLate(object) {
+  const maps = new Set();
+  object.traverse(o => { if (o.isMesh) for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) if (o.material[k]) maps.add(o.material[k]); });
+  for (const m of maps) { renderer.initTexture(m); await frame(); }
+  await warm(object);
 }
 
 // ---- boot ----
@@ -307,7 +326,7 @@ async function boot() {
   await frame();
 
   initControls(camera, renderer.domElement);
-  initAvatar(data, scene, camera);
+  initAvatar(data, scene, camera, warmLate);
   initUI({ data, scene, camera, renderer });
   initRide(scene);
   initView({ data, camera, renderer, draw });
@@ -326,11 +345,15 @@ async function boot() {
   $('live').onclick = () => (liveTimer ? (endLive(), updateSun()) : goLive());
 
   for (const [a, b] of [['t0', 'terrain'], ['terrain', 'world'], ['world', 'season']]) performance.measure(b, a, b);
+  progress(90, 'Lighting the campus…');
+  await frame();
+  await warm(scene);
+  loop(); // the first picture sends everything to the graphics card, still behind the loading screen
   progress(100, 'Ready');
   setTimeout(() => $('loader').classList.add('done'), 250);
   renderer.setAnimationLoop(loop);
   maybeOpening();
-  if (new URLSearchParams(location.search).has('debug')) window.campus3d = { THREE, renderer, scene, camera, loop, draw, finish, get ratio() { return ratio; } }; // ?debug: inspect from the console
+  if (new URLSearchParams(location.search).has('debug')) window.campus3d = { THREE, renderer, scene, camera, loop, draw, finish, composer, get ratio() { return ratio; } }; // ?debug: inspect from the console
 }
 
 const draw = () => (composer ? composer.render() : renderer.render(scene, camera));

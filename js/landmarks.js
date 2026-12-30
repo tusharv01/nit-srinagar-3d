@@ -734,6 +734,7 @@ function buildAmphitheatre(a, scene) {
   decks.push((x, z) => {
     const d = Math.hypot(x - cx, z - cz);
     if (d > R + 0.3) {
+      if (d > R + 0.3 + nUp * GO) return null;
       const i = Math.floor((d - R - 0.3) / GO), t = Math.atan2(z - cz, x - cx) - back;
       return i < nUp && Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) < HALF ? y + 0.1 - (i + 1) * 0.17 : null;
     }

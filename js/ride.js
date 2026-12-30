@@ -36,7 +36,7 @@ export function initRide(s) {
 }
 
 /** points: route points; the first and last are the places themselves, so the cart keeps to the path between them. */
-export function startRide(points, name, onArrive) {
+export function startRide(points, name, onArrive, onEnd) {
   stopRide();
   setMode('orbit');
   stopFlight();
@@ -48,7 +48,7 @@ export function startRide(points, name, onArrive) {
   }
   scene.add(cart);
   const path = line(points.length > 3 ? points.slice(1, -1) : points);
-  ride = { path, name, onArrive, s: 0, v: 0, h: path.heading(0), wait: 1.6 };
+  ride = { path, name, onArrive, onEnd, s: 0, v: 0, h: path.heading(0), wait: 1.6 };
   place();
 }
 
@@ -56,9 +56,11 @@ export const riding = () => !!ride;
 
 export function stopRide() {
   if (!ride) return;
+  const { onEnd } = ride;
   ride = null;
   scene.remove(cart);
   showGuide(null);
+  onEnd?.(); // however the ride ends, its route goes too
 }
 
 const mid = new THREE.Vector3();

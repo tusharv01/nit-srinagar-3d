@@ -4,7 +4,11 @@
 
 An unofficial, interactive 3D map of the National Institute of Technology Srinagar campus: walk, fly, search places and get walking directions, in any season. It is not a publication of the institute.
 
-![Main Faculty Building in autumn](preview.jpg)
+## Watch the campus being built
+
+[![The campus being built from empty land](build.gif)](https://tusharv01.github.io/nit-srinagar-3d/build.mp4)
+
+**[▶ Watch the full 1-minute film](https://tusharv01.github.io/nit-srinagar-3d/build.mp4)**: from empty land to the finished campus, ending with snowfall on a winter night.
 
 Developed with ♥ by [Tushar Verma](https://www.linkedin.com/in/tusharverma01/).
 

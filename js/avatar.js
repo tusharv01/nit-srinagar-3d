@@ -25,15 +25,18 @@ const RIDES = {
   supercar: { name: 'Luxury car', max: 18, fast: 36, off: 6, acc: 11, brake: 17, base: 2.9, turn: 0.62, r: 0.93, body: [-1.55, -0.55, 0.55, 1.55], back: 8.4, up: 1.0, eye: 1.2, blob: [2.9, 5.8], car: true, open: true, seat: [-0.4, -0.38], nose: 2.45 }, // `open`: the driver can be seen
 };
 const HIPS = 0.94; // height of the hip joints when standing
-const me = { on: false, ride: 'foot', x: 0, z: 0, y: 0, h: 0, v: 0, steer: 0, step: 0, spin: 0, roll: 0, pitch: 0, first: false, reach: 4, off: false };
+const me = { on: false, ride: 'foot', x: 0, z: 0, y: 0, h: 0, v: 0, steer: 0, step: 0, spin: 0, roll: 0, pitch: 0, first: false, reach: 4, off: false,
+  up: 0, vy: 0, asked: -1e9, ready: 0, land: 0, dip: 0, air: 0 }; // the jump: height, speed, when it was asked for, getting ready, landing, and how far the knees bend and the body is in the air
 let campus, gates = [], camera, root, fig, rides = {}, blob, beam, lampMat, tailMat, onChange = () => {};
 
 // ---------- figure ----------
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.88, ...o });
-let loading;
+let loading, warm;
 /** The model is fetched once the map is up (or at the first Walk, if that comes sooner). */
 function fetchFigure() {
-  return loading ??= loadHero('models/visitor.glb').then(h => {
+  return loading ??= loadHero('models/visitor.glb').then(async h => {
+    glow(h.meshes); // before the shaders are made: it changes them
+    await warm(h.g);
     const centre = new THREE.Group(), { head } = h.bones, add = (geo, m) => { const o = new THREE.Mesh(geo, m); o.castShadow = true; centre.add(o); };
     centre.scale.setScalar(0.95); centre.position.set(0, 1.66, 0.045).sub(head.rest); head.o.add(centre);
     add(mergeGeometries([new THREE.SphereGeometry(0.158, 28, 18, 0, 6.3, 0, 2.0).scale(0.93, 1.02, 1.08), new THREE.CylinderGeometry(0.133, 0.118, 0.09, 24, 1, true).scale(1, 1, 1.06).translate(0, -0.095, 0)]), mat(0x8c1d22, { roughness: 0.25, side: THREE.DoubleSide }));
@@ -171,7 +174,7 @@ function clear(p, n) {
 /** Puts the visitor down at (x, z): vehicles that don't fit there go to the nearest road, facing along it. */
 function settle(x, z, h) {
   const R = RIDES[me.ride];
-  Object.assign(me, { x, z, h, v: 0, steer: 0, roll: 0 });
+  Object.assign(me, { x, z, h, v: 0, steer: 0, roll: 0, up: 0, vy: 0, asked: -1e9, ready: 0, land: 0, dip: 0, air: 0 });
   if (R.body && !(clear(null, me) && (!R.car || onWay(x, z, 0)))) {
     const near = [], inside = inCampus(x, z), seen = new Set();
     for (const l of ways.values()) for (const s of l) if (s.road && !seen.has(s)) { seen.add(s); const p = onto(s, x, z); if (p.d < 250) near.push(p); }
@@ -191,7 +194,21 @@ function settle(x, z, h) {
 const sync = () => walker.set(me.x, me.y, me.z);
 
 // ---------- every frame ----------
+const JUMP = 4.4, FALL = 11.5; // m/s and m/s2: about 0.85 m high and three quarters of a second long
+/** The jump: knees bend, up, down, knees give. Asking just before landing counts for the next one. */
+function leap(dt) {
+  if (!me.up && !me.ready && performance.now() - me.asked < 180) { me.ready = 0.08; me.asked = -1e9; }
+  if (me.ready && (me.ready = Math.max(0, me.ready - dt)) === 0) { me.vy = JUMP; me.up = 1e-3; }
+  if (me.up) {
+    me.up += me.vy * dt - FALL * dt * dt / 2; me.vy -= FALL * dt;
+    if (me.up <= 0) { me.up = me.vy = 0; me.land = 1; }
+  }
+  me.land *= Math.exp(-dt * 8);
+  me.dip += ((me.ready ? 1 : me.up ? 0 : me.land) - me.dip) * Math.min(1, dt * 24);
+  me.air += ((me.up ? 1 : 0) - me.air) * Math.min(1, dt * 13);
+}
 function walk(dt, k) {
+  leap(dt);
   const sx = -Math.sin(look.yaw), sz = -Math.cos(look.yaw), L = Math.hypot(k.fwd, k.side) || 1;
   const want = k.fwd || k.side ? (k.fast ? 10 : 4.5) : 0;
   me.v += (want - me.v) * Math.min(1, dt * 9);
@@ -206,7 +223,7 @@ function walk(dt, k) {
     if (clear(me, { x: me.x + dx, z: me.z, h: me.h })) me.x += dx;
     if (clear(me, { x: me.x, z: me.z + dz, h: me.h })) me.z += dz;
   }
-  me.step += dt * (3.2 + Math.min(me.v, 7) * 1.45);
+  me.step += dt * (3.2 + Math.min(me.v, 7) * 1.45) * (me.up ? 0.3 : 1);
 }
 
 let wayT = 0;
@@ -239,10 +256,11 @@ function pose(t) {
   const R = RIDES[me.ride], g = rides[me.ride], foot = me.ride === 'foot', { trunk: T } = fig, ph = me.step;
   const go = foot ? clamp(me.v / 1.6, 0, 1) : 0, run = foot ? smooth(clamp((me.v - 2) / 2.2, 0, 1)) : 0, sprint = foot ? clamp((me.v - 4.5) / 5, 0, 1) : 0, mix = (a, b) => a + (b - a) * run;
   const breathe = Math.sin(t * 1.7), idle = 1 - go;
+  const dip = foot ? me.dip : 0, air = foot ? me.air : 0, tuck = air * (1 - Math.min(1, Math.abs(me.vy) / JUMP) ** 2); // knees come up at the top of a jump
   // trunk: hips and shoulders turn against each other, the head stays level
-  const swing = Math.sin(ph) * go, lean = g ? g.leanBody : go * mix(0.04, 0.13 + 0.10 * sprint);
+  const swing = Math.sin(ph) * go, lean = g ? g.leanBody : go * mix(0.04, 0.13 + 0.10 * sprint) + dip * 0.3 + tuck * 0.14;
   if (g) fig.hips(0, g.seat.y + (g.crank ? 0.03 : 0), g.seat.z, lean * 0.45 - (R.car ? 0.1 : 0), 0, 0);
-  else fig.hips(Math.sin(t * 0.42) * 0.012 * idle + Math.cos(ph) * -0.012 * go * (1 - run), HIPS - go * mix(0.022, 0.055) + Math.abs(mix(Math.cos(ph), Math.cos(ph + 0.5))) * go * mix(0.025, 0.055), 0, lean * 0.5, swing * -mix(0.09, 0.14), Math.cos(ph) * 0.035 * go);
+  else fig.hips(Math.sin(t * 0.42) * 0.012 * idle + Math.cos(ph) * -0.012 * go * (1 - run), HIPS - go * mix(0.022, 0.055) + Math.abs(mix(Math.cos(ph), Math.cos(ph + 0.5))) * go * mix(0.025, 0.055) - dip * 0.15, dip * -0.05, lean * 0.5, swing * -mix(0.09, 0.14), Math.cos(ph) * 0.035 * go);
   const up = lean * (g ? 0.55 : 0.5) / 3;
   fig.turn(T.spine04, up, swing * 0.09, Math.cos(ph) * -0.02 * go);
   fig.turn(T.spine02, up + breathe * 0.006, swing * 0.09, 0);
@@ -258,6 +276,10 @@ function pose(t) {
       const len = mix(0.33, 0.43 + 0.12 * sprint);
       to.set(s * lerp(0.115, mix(0.095, 0.07), go), ankle + go * (air * mix(0.10, 0.17 + 0.24 * clamp(0.35 - sa, 0, 1) * (1 + 0.35 * sprint)) + behind * mix(0.085, 0.12)), go * (sa * len + mix(0, -0.06)));
       tip = go * (behind * mix(0.62, 1.0) + air * behind * mix(0.3, 0.8) - Math.max(0, sa) * mix(0.26, 0.05));
+      if (air > 0.01) { // off the ground: one leg in front, one behind, toes down
+        to.x = lerp(to.x, s * 0.1, air); to.y = lerp(to.y, ankle + 0.03 + tuck * (i ? 0.30 : 0.20), air); to.z = lerp(to.z, (i ? 0.13 : -0.15) * (0.5 + 0.5 * go) + tuck * 0.03, air);
+        tip = lerp(tip, i ? 0.25 : 0.6, air);
+      }
       pole.set(s * 0.12, 0, 1);
     } else if (g.crank) {
       const a = me.spin / 0.33 / 2.4 + (i ? Math.PI : 0), y = 0.29 - Math.sin(a) * 0.165, z = -0.04 + Math.cos(a) * 0.165;
@@ -280,6 +302,7 @@ function pose(t) {
     if (foot) {
       const hang = 0.525 - 0.012 * breathe * idle;
       to.set(sh.x + s * mix(0.115, 0.03 - 0.10 * Math.max(0, back)), sh.y - mix(hang - Math.abs(back) * 0.05, 0.30 - 0.16 * back), sh.z + mix(0.05 + back * 0.25, 0.10 + back * (0.27 + 0.07 * sprint)));
+      to.x += s * air * 0.10; to.y += air * mix(0.10 + 0.08 * tuck, 0.02); to.z += air * mix(0.10, -0.06) - dip * 0.16; // arms swing back, then up
       pole.set(s * mix(0.45, 0.35), 0, -1);
       hn.set(-s, mix(0, -0.25), mix(-0.75, -0.2));
     } else if (g.hold) { // hands on the steering wheel
@@ -312,7 +335,7 @@ function place(dt, t) {
     for (const w of g.fronts) w.rotation.y = -me.steer;
   } else me.pitch = 0;
   if (g?.glass) g.glass.visible = !me.first; // clear view from the driver's seat
-  root.position.set(me.x, me.y, me.z);
+  root.position.set(me.x, me.y + me.up, me.z);
   root.rotation.set(me.pitch, me.h, me.roll, 'YXZ');
   for (const k in rides) rides[k].visible = k === me.ride && !(me.first && R.car && !R.open);
   if (fig) {
@@ -320,7 +343,7 @@ function place(dt, t) {
     fig.g.position.x = g?.side ?? 0;
     if (fig.g.visible) pose(t);
   }
-  const [w, l] = R.blob ?? [0.95, 0.95];
+  const [w, l] = (R.blob ?? [0.95, 0.95]).map(v => v * (1 - Math.min(0.45, me.up * 0.5))); // the shadow shrinks under a jump
   blob.position.set(me.x, me.y + 0.02, me.z); blob.rotation.set(me.pitch, me.h, 0, 'YXZ'); blob.scale.set(w, 1, l);
   if (beam.visible = !!g && beam.material.opacity > 0.02) {
     const a = beam.geometry.attributes.position, o = beam.geometry.userData.flat, s = Math.sin(me.h), c = Math.cos(me.h), nose = (R.nose ?? 0.7) + 9.5;
@@ -343,10 +366,10 @@ function film(dt) {
   if (me.first) {
     const [f, side] = R.seat ?? [me.ride === 'foot' ? 0 : -0.12, 0]; // right-hand drive in the cars
     const bob = me.ride === 'foot' ? Math.abs(Math.cos(me.step)) * 0.03 * Math.min(1, me.v) : 0;
-    camera.position.set(me.x + Math.sin(me.h) * f + Math.cos(me.h) * side, me.y + R.eye + bob, me.z + Math.cos(me.h) * f - Math.sin(me.h) * side);
+    camera.position.set(me.x + Math.sin(me.h) * f + Math.cos(me.h) * side, me.y + me.up + R.eye + bob - me.dip * 0.12, me.z + Math.cos(me.h) * f - Math.sin(me.h) * side);
     return;
   }
-  pivot.set(me.x, me.y + R.up, me.z);
+  pivot.set(me.x, me.y + R.up + me.up * 0.5, me.z); // the camera takes up half of a jump
   back.set(0, 0, 1).applyQuaternion(camera.quaternion);
   let far = R.back * look.zoom;
   for (let d = 0.8; d < far; d += 0.35) if (inWall(spot.copy(pivot).addScaledVector(back, d))) { far = Math.max(0.8, d - 0.35); break; }
@@ -356,7 +379,8 @@ function film(dt) {
 }
 
 // ---------- outside world ----------
-export function initAvatar(data, scene, cam) {
+export function initAvatar(data, scene, cam, prepare) {
+  warm = prepare;
   campus = data.campus; camera = cam;
   gates = (data.gates ?? []).filter(g => g.main); // Gate 1 is kept locked
   indexMap(data);
@@ -368,6 +392,7 @@ export function initAvatar(data, scene, cam) {
   dressUp();
   setDriver({
     enter(x, z, yaw) { fetchFigure(); me.on = root.visible = blob.visible = true; settle(x, z, yaw + Math.PI); if (!me.first) look.pitch = -0.14; me.reach = RIDES[me.ride].back; place(1, 0); film(1); onChange(me); },
+    jump: () => avatar.jump(),
     leave() { me.on = root.visible = blob.visible = beam.visible = false; },
     update(dt, keys) {
       if (me.ride === 'foot') walk(dt, keys); else if (dt > 0) drive(dt, keys);
@@ -379,6 +404,7 @@ export function initAvatar(data, scene, cam) {
 export const avatar = {
   get state() { return me; },
   onChange(f) { onChange = f; },
+  jump() { if (me.on && me.ride === 'foot') me.asked = performance.now(); },
   ride(kind) {
     if (!RIDES[kind] || kind === me.ride) return;
     const wasCar = RIDES[me.ride].car;
@@ -400,8 +426,8 @@ export const avatar = {
 export const RIDE_INFO = RIDES;
 let dusk = 0;
 /** A little light of its own after dark, as if from the lamps and windows around: otherwise the figure is a black shape. */
-function glow() {
-  if (fig) for (const o of Object.values(fig.meshes)) { const m = o.material; if (m.map) { m.emissiveMap = m.map; m.emissive.setScalar(dusk * 0.07); } }
+function glow(meshes = fig?.meshes) {
+  if (meshes) for (const o of Object.values(meshes)) { const m = o.material; if (m.map) { m.emissiveMap = m.map; m.emissive.setScalar(dusk * 0.07); } }
 }
 export function setAvatarNight(n) {
   if (!beam) return;

@@ -8,6 +8,7 @@ import { flyTo, getMode, getOrbit, onModeChange, placeWalker, setMode, virtualKe
 import { avatar, RIDE_INFO } from './avatar.js';
 import { surfaceAt } from './terrain.js';
 import { guideTo, initLocate, stopGuide } from './locate.js';
+import { showGuide } from './guide.js';
 import { riding, startRide, stopRide } from './ride.js';
 import { CATS, iconSvg, buildMarkers, updateMarkers, setCategoryVisible, markSelected, findRoute, showRoute, clearRoute, updateRoute, currentRoute } from './pois.js';
 
@@ -81,8 +82,10 @@ function buildChips() {
   };
 }
 
-/** Places and Directions share one spot on screen, so only one is open at a time (null = close both). */
-function showPanel(which) {
+/** Places and Directions share one spot on screen, so only one is open at a time (null = close both).
+ *  Closing Directions takes its route off the map, unless the visitor is setting off along it (keepRoute). */
+function showPanel(which, keepRoute = false) {
+  if (which !== 'dir' && !keepRoute && !$('dir').classList.contains('hidden')) endDirections();
   for (const id of ['places', 'dir']) {
     $(id).classList.toggle('hidden', id !== which);
     $('btn-' + id).classList.toggle('on', id === which);
@@ -99,18 +102,27 @@ function fillDirectionSelects() {
   if (main >= 0) $('dir-from').value = main;
 }
 
+let asked = 0; // goes up whenever directions end, so a location that arrives late is ignored
+/** Removes the route and everything that follows it: the ride, the location guide and the panel at the bottom. */
+function endDirections() {
+  asked++;
+  stopRide(); stopGuide(); showGuide(null); clearRoute();
+  $('dir-out').textContent = '';
+}
+
 function openDirections(toPlace) {
   showPanel('dir');
   if (toPlace) $('dir-to').value = places.indexOf(toPlace);
 }
 
 async function routeBetween() {
-  stopRide(); stopGuide();
+  endDirections();
   const b = places[$('dir-to').value];
   if ($('dir-from').value === 'me') {
     $('dir-out').textContent = 'Finding you…';
-    const pts = b && await guideTo(b);
-    if (pts) { $('dir-out').textContent = 'Follow the arrow at the bottom of the map.'; showPanel(null); }
+    const mine = asked, pts = b && await guideTo(b);
+    if (mine !== asked) { if (pts) endDirections(); return; } // closed while waiting for the location
+    if (pts) { $('dir-out').textContent = 'Follow the arrow at the bottom of the map.'; showPanel(null, true); }
     else $('dir-out').textContent = 'No directions from your location. Choose a starting place instead.';
     return;
   }
@@ -124,14 +136,16 @@ async function routeBetween() {
   $('dir-out').innerHTML = `<b>${Math.round(len)} m</b> · about ${mins} min walk
     <div class="row"><button id="dir-walk">Walk this route</button><button id="dir-ride">Ride it</button><button id="dir-clear">Clear</button></div>`;
   $('dir-ride').onclick = () => {
-    showPanel(null); select(null);
-    startRide(pts, b.n, () => { hint(`You have arrived: ${b.n}`); goTo(b); });
+    showPanel(null, true); select(null);
+    startRide(pts, b.n, () => { hint(`You have arrived: ${b.n}`); goTo(b); }, endDirections);
   };
   $('dir-walk').onclick = () => {
     const [p0, p1] = [pts[0], pts[Math.min(2, pts.length - 1)]];
+    showPanel(null, true); select(null);
     placeWalker(p0[0], p0[1], p1[0] - p0[0], p1[1] - p0[1]);
+    showGuide({ icon: 'on', text: `Walking to ${b.n}`, sub: `${Math.round(len)} m · follow the line`, onStop: endDirections });
   };
-  $('dir-clear').onclick = () => { stopRide(); clearRoute(); $('dir-out').textContent = ''; };
+  $('dir-clear').onclick = endDirections;
   // frame the whole route
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const [x, z] of pts) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
@@ -175,7 +189,7 @@ export function select(p) {
     </div>`;
   $('card').classList.remove('hidden');
   $('card').querySelector('.x').onclick = () => select(null);
-  $('card').querySelector('[data-act=dir]')?.addEventListener('click', () => { openDirections(p); routeBetween(); });
+  $('card').querySelector('[data-act=dir]')?.addEventListener('click', () => { select(null); openDirections(p); routeBetween(); });
   $('card').querySelector('[data-act=walk]').onclick = () => {
     getOrbit().target.set(p.x, surfaceAt(p.x, p.z), p.z);
     setMode('walk');
@@ -216,7 +230,7 @@ function stopTour() {
 
 async function runTour() {
   if (tour) { stopTour(); return; }
-  stopRide(); stopGuide();
+  showPanel(null); endDirections();
   const stops = TOUR.map(s => ({ ...s, p: s.name ? places.find(p => p.n === s.name) : { x: 0, z: 0 } })).filter(s => s.p);
   const me = tour = {};
   $('btn-tour').classList.add('on');
@@ -324,8 +338,8 @@ function buildTouchPad() {
   const map = { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', rise: 'KeyE', sink: 'KeyQ' };
   pad.querySelectorAll('button').forEach(b => {
     const code = map[b.dataset.k];
-    const on = e => { e.preventDefault(); virtualKey(code, true); };
-    const off = () => virtualKey(code, false);
+    const on = e => { e.preventDefault(); if (b.dataset.k === 'jump') avatar.jump(); else virtualKey(code, true); };
+    const off = () => code && virtualKey(code, false);
     b.addEventListener('pointerdown', on);
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, off));
   });
@@ -335,7 +349,7 @@ function buildTouchPad() {
 const KINDS = ['foot', 'cycle', 'superbike', 'supercar'];
 function rideHint(kind) {
   const touch = document.body.classList.contains('touch');
-  if (kind === 'foot') return touch ? 'Walking · arrows to move, drag to look round' : 'Walking · WASD or arrows to move, drag to look round, Shift to run';
+  if (kind === 'foot') return touch ? 'Walking · arrows to move, ⤒ to jump, drag to look round' : 'Walking · WASD or arrows to move, Shift to run, Space to jump, drag to look round';
   const what = RIDE_INFO[kind].car ? 'Driving' : 'Riding';
   return touch ? `${what} · ▲ to go, ◀ ▶ to steer, ▼ to brake and reverse` : `${what} · W to go, A and D to steer, S to brake and reverse, Space to stop, Shift for speed`;
 }
@@ -347,6 +361,7 @@ function initRides() {
   avatar.onChange((me, moved) => {
     if (me.on && me.ride !== 'foot') track(`Ride: ${RIDE_INFO[me.ride].name ?? me.ride}`);
     document.querySelectorAll('[data-ride]').forEach(b => b.classList.toggle('on', b.dataset.ride === me.ride));
+    document.body.classList.toggle('riding', me.ride !== 'foot'); // the jump button is for walking only
     $('r-view').classList.toggle('on', me.first);
     if (me.ride !== kind) { const r = RIDE_INFO[me.ride]; hint((moved ? `${r.name} waiting on the nearest road. ` : '') + rideHint(me.ride)); }
     kind = me.ride;
@@ -379,13 +394,15 @@ export function initUI(c) {
     const li = e.target.closest('li[data-i]');
     if (li) { stopTour(); goTo(places[li.dataset.i]); opened(places[li.dataset.i]); }
   };
+  $('dir-x').onclick = () => showPanel(null);
   $('dir-go').onclick = routeBetween;
   $('dir-swap').onclick = () => { if ($('dir-from').value === 'me') return; const f = $('dir-from').value; $('dir-from').value = $('dir-to').value; $('dir-to').value = f; };
   $('btn-tour').onclick = () => { if (!tour) track('Tour'); return runTour(); };
   $('labels').onchange = e => { labelsOn = e.target.checked; };
+  $('dock').addEventListener('change', e => { if (getMode() !== 'orbit') e.target.blur(); }); // so the keys move the visitor again
 
   // 'button' matters: <body> carries data-mode too, and matching it made every click cancel the tour
-  document.querySelectorAll('button[data-mode]').forEach(b => (b.onclick = () => { stopTour(); setMode(b.dataset.mode); }));
+  document.querySelectorAll('button[data-mode]').forEach(b => (b.onclick = () => { stopTour(); setMode(b.dataset.mode); b.blur(); }));
   onModeChange(m => {
     track({ orbit: 'Orbit', walk: 'Walk', fly: 'Fly' }[m]);
     document.querySelectorAll('button[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
@@ -408,7 +425,7 @@ export function initUI(c) {
       if (e.code === 'KeyV') $('r-view').click();
     }
     if (e.key === 't' || e.key === 'T') $('btn-tour').click();
-    if (e.key === 'Escape') { select(null); stopTour(); stopRide(); }
+    if (e.key === 'Escape') { select(null); stopTour(); showPanel(null); endDirections(); }
   });
 
   // click-to-select (ignore drags)

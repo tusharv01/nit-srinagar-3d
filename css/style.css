@@ -111,7 +111,7 @@ body.clean #v-show:hover { opacity: 1; }
 #card td:first-child { color: var(--muted); }
 #card .est { color: var(--accent); font-size: 11px; }
 #card a { color: var(--accent); font-size: 12px; }
-#card .x { position: absolute; top: 8px; right: 8px; padding: 0 7px; }
+#card .x, #dir .x { position: absolute; top: 8px; right: 8px; padding: 0 7px; }
 
 body.touring #card { display: none; } /* the caption already says it, and they overlap */
 #caption {
@@ -203,6 +203,8 @@ body[data-mode="walk"] #card { bottom: 130px; }
 #pad button { height: 52px; font-size: 18px; background: var(--bg); border-radius: 12px; touch-action: none; user-select: none; }
 #pad [data-k="up"] { grid-column: 2; }
 #pad [data-k="left"] { grid-column: 1; }
+#pad .foot-only { display: none; font-size: 22px; }
+body[data-mode="walk"]:not(.riding) #pad .foot-only { display: block; }
 body.touch[data-mode="walk"] #pad, body.touch[data-mode="fly"] #pad { display: grid; }
 body:not([data-mode="fly"]) #pad .fly-only { display: none; }
 body.touch:not([data-mode="orbit"]) #chips { display: none; } /* the pad needs the room */
@@ -232,6 +234,9 @@ body.touch:not([data-mode="orbit"]) #chips { display: none; } /* the pad needs t
   #rides b, #rides i { display: none; }
   #r-speed { position: absolute; left: 2px; top: -21px; min-width: 0; font-size: 13px; color: #fff; text-shadow: 0 1px 3px #000; }
   body[data-mode="walk"] #card { bottom: 270px; }
+  body[data-mode="walk"] #guide { bottom: 284px; } /* above the steering buttons */
+  body[data-mode="walk"]:has(#guide:not(.hidden)) #hint { bottom: 354px; }
+  #card .x, #dir .x { padding: 6px 13px; font-size: 17px; }
   body:not([data-mode="orbit"]) #hint { bottom: 290px; }
   #clock { position: fixed; top: 54px; right: 14px; font-size: 12px; }
   .top-right button { padding: 6px 9px; font-size: 13px; }

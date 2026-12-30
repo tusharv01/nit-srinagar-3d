@@ -79,4 +79,6 @@ export function updateGrass(camera, y0) {
   const e = uniforms.uEye.value; camera.getWorldDirection(e); // centre the patch a little ahead of the viewer
   const l = Math.hypot(e.x, e.z) || 1; e.set(camera.position.x + e.x / l * SPAN * 0.3, camera.position.y, camera.position.z + e.z / l * SPAN * 0.3);
 }
+/** share: how many of the blades to draw, 0 … 1. */
+export function thinGrass(share) { if (mesh) mesh.geometry.instanceCount = Math.round(mesh.geometry.attributes.aOff.count * share); }
 export function setGrassSeason(s) { season = s; tall = { spring: 0.12, summer: 0.13, autumn: 0.105, dry: 0.085 }[s] ?? 0; }
