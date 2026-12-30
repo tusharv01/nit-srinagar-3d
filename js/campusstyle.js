@@ -347,7 +347,7 @@ export function prepareCampus(data) {
   for (const b of camp) if (b.n && (!named.has(b.n) || named.get(b.n).fp < b.fp)) named.set(b.n, b);
   env = { roads, camp, named, signs: [] };
 }
-const NO_SIGN = /Residence|Bungalow|Hut|Greenhouse|Fountain/;
+const NO_SIGN = /Residence|Hut|Greenhouse|Fountain/;
 
 export function buildCampus(b, scene, addSnow) {
   const st = STYLES[styleOf(b)], fh = st.fh ?? FLOOR;
