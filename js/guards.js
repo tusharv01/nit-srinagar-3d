@@ -8,6 +8,7 @@ import { pointInRing } from './geo.js';
 import { surfaceAt } from './terrain.js';
 import { footprints } from './world.js';
 import { rails } from './rails.js';
+import { crowd } from './crowd.js';
 import { selfLit } from './landmarks.js';
 
 const SHIRT = 0x8fb4d8, NAVY = 0x18233d, JERSEY = 0x1d2a49, BLACK = 0x101113, BRASS = 0xd2a540, SKIN = 0xb98660, HAIR = 0x15110e, CANE = 0xb98a4c, RED = 0xa3262e;
@@ -24,13 +25,14 @@ function paint(geo, hex) {
   return g;
 }
 const box = (w, h, d, x, y, z, hex) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
-const ball = (r, sx, sy, sz, x, y, z, hex) => paint(new THREE.SphereGeometry(r, 16, 12).scale(sx, sy, sz).translate(x, y, z), hex);
+const seg = n => (crowd.reach < 1 ? Math.max(6, Math.round(n * 0.6)) : n); // rounder on computers than on phones
+const ball = (r, sx, sy, sz, x, y, z, hex) => paint(new THREE.SphereGeometry(r, seg(16), seg(12)).scale(sx, sy, sz).translate(x, y, z), hex);
 /** A tapering limb from a to b, with a round joint at b. */
 function limb(a, b, r0, r1, hex) {
   const p = V(...a), d = V(...b).sub(p), L = d.length();
-  return [paint(new THREE.CylinderGeometry(r1, r0, L, 14).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), hex), ball(r1, 1, 1, 1, ...b, hex)];
+  return [paint(new THREE.CylinderGeometry(r1, r0, L, seg(14)).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), hex), ball(r1, 1, 1, 1, ...b, hex)];
 }
-const lathe = (pts, sz, hex) => paint(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 28).scale(1, 1, sz), hex);
+const lathe = (pts, sz, hex) => paint(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), seg(28)).scale(1, 1, sz), hex);
 
 /** Upper and lower leg, each hanging from its joint at (0, 0, 0). */
 const thigh = () => mergeGeometries([ball(0.094, 1, 1, 1, 0, 0, 0, NAVY), ...limb([0, 0, 0], [0, -KNEE, 0.01], 0.094, 0.072, NAVY)]);
@@ -47,7 +49,7 @@ function body(cold) {
   g.push(lathe([[0.001, 0.8], [0.14, 0.82], [0.178, 0.88], [0.18, 0.95]], 0.72, NAVY)); // hips
   g.push(lathe([[0.18, 0.93], [0.19, 1.0], [0.2, 1.12], [0.216, 1.26], [0.214, 1.35], [0.185, 1.425], [0.12, 1.475], [0.066, 1.5]], 0.62, top)); // shirt or jersey
   g.push(lathe([[0.19, 0.915], [0.197, 0.92], [0.197, 0.965], [0.19, 0.97]], 0.68, BLACK), box(0.06, 0.05, 0.014, 0, 0.943, 0.135, BRASS)); // belt and buckle
-  g.push(paint(new THREE.TorusGeometry(0.066, 0.017, 8, 20).rotateX(Math.PI / 2 + 0.25).translate(0, 1.497, 0.004), SHIRT)); // collar
+  g.push(paint(new THREE.TorusGeometry(0.066, 0.017, seg(8), seg(20)).rotateX(Math.PI / 2 + 0.25).translate(0, 1.497, 0.004), SHIRT)); // collar
   if (cold) g.push(box(0.1, 0.05, 0.02, 0, 1.462, 0.072, SHIRT), box(0.03, 0.08, 0.012, 0, 1.44, 0.088, BLACK), lathe([[0.183, 0.965], [0.195, 0.97], [0.195, 1.01], [0.188, 1.02]], 0.64, 0x15203a)); // shirt and tie at the neck, ribbed hem
   else for (let i = 0; i < 5; i++) g.push(ball(0.008, 1, 1, 0.6, 0, 1.05 + i * 0.085, 0.128 + Math.sin(i * 0.75) * 0.008, 0xf0f0f0)); // buttons
   g.push(box(0.075, 0.02, 0.008, -0.092, 1.345, 0.133, 0xf4f4f0), ball(0.022, 0.9, 1.1, 0.3, 0.092, 1.365, 0.128, BRASS)); // name tag, badge
@@ -64,7 +66,7 @@ function body(cold) {
   F.push(box(0.012, 0.075, 0.06, 0.262, 1.3, -0.003, NAVY), box(0.016, 0.04, 0.035, 0.263, 1.3, -0.003, BRASS)); // arm badge
   // lathi: bamboo with darker joints and an iron tip
   R.push(paint(new THREE.CylinderGeometry(0.0155, 0.0175, 1.62, 12).translate(-0.285, 0.82, 0.318), CANE), paint(new THREE.CylinderGeometry(0.02, 0.02, 0.07, 12).translate(-0.285, 0.035, 0.318), 0x3a3d42));
-  for (let i = 0; i < 6; i++) R.push(paint(new THREE.TorusGeometry(0.0165, 0.0035, 6, 14).rotateX(Math.PI / 2).translate(-0.285, 0.24 + i * 0.26, 0.318), 0x7c5527));
+  for (let i = 0; i < 6; i++) R.push(paint(new THREE.TorusGeometry(0.0165, 0.0035, seg(6), seg(14)).rotateX(Math.PI / 2).translate(-0.285, 0.24 + i * 0.26, 0.318), 0x7c5527));
   const joint = (list, x) => mergeGeometries(list).translate(-x, -SHOULDER, 0);
   return { trunk: mergeGeometries(g), right: joint(R, -0.205), left: joint(F, 0.205) };
 }
@@ -165,7 +167,7 @@ export function updateGuards(t, camera, dt = 0, me = null) {
   dt = Math.min(dt, 0.1);
   guards.forEach(g => {
     patrol(g, dt, me);
-    if (camera && Math.hypot(g.x - camera.position.x, g.y0 - camera.position.y, g.z - camera.position.z) > 170) return;
+    if (camera && Math.hypot(g.x - camera.position.x, g.y0 - camera.position.y, g.z - camera.position.z) > (crowd.reach < 1 ? 55 : 170)) return;
     const pace = Math.min(1, g.v / PACE), a = 0.42 * pace + 0.13 * (1 - pace) * (g.spin ?? 0), sw = Math.sin(g.step), y = surfaceAt(g.x, g.z);
     // the standing leg stays on the ground, so the hips dip a little at full stride
     M.compose(P.set(g.x, y - (1 - Math.cos(a * sw)) * HIP * 0.9 * g.size, g.z), Q.setFromAxisAngle(UP, g.h), S.setScalar(g.size));

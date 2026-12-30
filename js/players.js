@@ -3,7 +3,7 @@
 // Everything happens in a ground's own frame (u along it, v across, metres; see `fields` in landmarks.js).
 // All players share one jointed figure, drawn as a dozen instanced parts.
 import * as THREE from 'three';
-import { Pack, sight } from './crowd.js';
+import { crowd, Pack, sight } from './crowd.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fields, selfLit } from './landmarks.js';
 import { surfaceAt } from './terrain.js';
@@ -426,7 +426,7 @@ export function updatePlayers(dt, camera) {
   const sees = sight(camera, 650);
   games.forEach((g, i) => {
     const on = g.lit || !(dark || (wet && g.name !== 'tabletennis')), [cx, cz] = g.fr.to(0, 0);
-    if (g.shown === on && (!on || !g.players.length || Math.hypot(cx - camera.position.x, cz - camera.position.z, camera.position.y) > 650)) return; // too far to see them move
+    if (g.shown === on && (!on || !g.players.length || Math.hypot(cx - camera.position.x, cz - camera.position.z, camera.position.y) > 650 * crowd.reach + 60)) return; // too far to see them move
     g.shown = on;
     if (on) { g.step(dt); if (g.name !== 'track') for (const p of g.players) move(p, dt); }
     g.players.forEach((p, k) => { const [x, z] = g.fr.to(p.u, p.v); if ((vis[g.n0 + k] = on && sees(x, g.y, z, 2.6) ? 1 : 0)) pose(p, g.n0 + k, on); });

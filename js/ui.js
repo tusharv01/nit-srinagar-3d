@@ -4,6 +4,7 @@ import { pointInRing } from './geo.js';
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { buildingMeshes, setBuildingHighlight } from './world.js';
+import { HIDDEN } from './batch.js';
 import { flyTo, getMode, getOrbit, onModeChange, placeWalker, setMode, virtualKey, walker } from './controls.js';
 import { avatar, RIDE_INFO } from './avatar.js';
 import { surfaceAt } from './terrain.js';
@@ -444,7 +445,7 @@ export function initUI(c) {
   c.renderer.domElement.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5 || getMode() !== 'orbit') return;
     ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-    ray.setFromCamera(ndc, c.camera);
+    ray.setFromCamera(ndc, c.camera); ray.layers.enable(HIDDEN);
     const hit = ray.intersectObjects(buildingMeshes, false)[0];
     stopTour();
     hit ? selectBuilding(hit.object.userData.b) : select(null);
@@ -460,5 +461,5 @@ export function updateUI(dt) {
   updateRoute(dt);
   labelRenderer.render(ctx.scene, ctx.camera);
   miniT += dt;
-  if (miniT > 0.05) { miniT = 0; drawMinimap(); $('r-speed').textContent = getMode() === 'walk' && avatar.state.ride !== 'foot' ? `${Math.round(Math.abs(avatar.state.v) * 3.6)} km/h` : ''; }
+  if (miniT > (document.body.classList.contains('touch') ? 0.15 : 0.05)) { miniT = 0; drawMinimap(); $('r-speed').textContent = getMode() === 'walk' && avatar.state.ride !== 'foot' ? `${Math.round(Math.abs(avatar.state.v) * 3.6)} km/h` : ''; }
 }

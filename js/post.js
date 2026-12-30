@@ -18,6 +18,18 @@ export function installFinish() {
     }`);
 }
 
+/** Phones: soft shadow edges from 4 samples instead of 16. Call before any material compiles. */
+export function lightShadows() {
+  const src = THREE.ShaderChunk.shadowmap_pars_fragment, from = src.indexOf('#elif defined( SHADOWMAP_TYPE_PCF_SOFT )'), to = src.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )');
+  if (from < 0 || to < from) return; // another version of three.js: keep its own
+  THREE.ShaderChunk.shadowmap_pars_fragment = src.slice(0, from) + `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+    vec2 px = 1.0 / shadowMapSize, uv = shadowCoord.xy - 0.5 * px, f = fract( uv * shadowMapSize );
+    uv = ( floor( uv * shadowMapSize ) + 0.5 ) * px;
+    shadow = mix( mix( texture2DCompare( shadowMap, uv, shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( px.x, 0.0 ), shadowCoord.z ), f.x ),
+                  mix( texture2DCompare( shadowMap, uv + vec2( 0.0, px.y ), shadowCoord.z ), texture2DCompare( shadowMap, uv + px, shadowCoord.z ), f.x ), f.y );
+    ` + src.slice(to);
+}
+
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 1.0, 1.0 ); }';
 const VIEW = `
   uniform sampler2D tDepth; uniform mat4 uInv; uniform vec2 uPix;

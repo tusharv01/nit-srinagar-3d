@@ -4,9 +4,9 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { FinishPass, installFinish } from './post.js';
+import { FinishPass, installFinish, lightShadows } from './post.js';
 import { initTerrain, buildTerrain, setTerrainSeason, groundInfo, heightAt, updateWater } from './terrain.js';
-import { buildWorld, setWorldSeason, setWet, setNight, updateLOD, updateFountains, quality } from './world.js';
+import { buildWorld, setWorldSeason, setWet, setNight, updateLOD, updateFountains, quality, lodGroups } from './world.js';
 import { updateForest, wind } from './trees.js';
 import { buildGrass, setGrassSeason, updateGrass, thinGrass } from './grass.js';
 import { planParks } from './park.js';
@@ -21,6 +21,9 @@ import { initFocus } from './focus.js';
 import { buildLife, setLifeNight, setLifeSeason, updateLife } from './life.js';
 import { buildPlayers, setPlayersSeason, setPlayersSky, updatePlayers } from './players.js';
 import { initView, maybeOpening, updateView } from './view.js';
+import { batchStatic, lightenFine } from './batch.js';
+import { crowd } from './crowd.js';
+import { isWeak, lightSky, simplify } from './lite.js';
 import { createSnow, updateSnow, setSnowVisible } from './snow.js';
 
 const $ = id => document.getElementById(id);
@@ -30,14 +33,17 @@ const frame = () => new Promise(r => setTimeout(r, 16)); // yield so the progres
 // ---- quality tier: phones/tablets get fewer pixels, smaller shadow map, no bloom, less snow ----
 const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 const Q = MOBILE
-  ? { ratio: Math.min(devicePixelRatio, 1.25), shadow: 2048, bloom: false, flakes: 2500, drops: 1800, groundTex: 2048, life: 0.5, grass: 7000 }
+  ? { ratio: Math.min(devicePixelRatio, 1.25), shadow: 1536, bloom: false, flakes: 2500, drops: 1800, groundTex: 2048, life: 0.5, grass: 5000 }
   : { ratio: Math.min(devicePixelRatio, 1.75), shadow: 4096, bloom: true, flakes: 7000, drops: 5000, groundTex: 4096, life: 1, grass: 24000 };
 document.body.classList.toggle('touch', matchMedia('(pointer: coarse)').matches);
 
 const renderer = new THREE.WebGLRenderer({ antialias: !Q.bloom, powerPreference: 'high-performance' });
+const LITE = MOBILE && isWeak(renderer); // entry-level graphics chip
+if (LITE) Object.assign(Q, { ratio: Math.min(devicePixelRatio, 1), shadow: 1024, flakes: 1000, drops: 900, life: 0.3, grass: 1800 });
 renderer.setPixelRatio(Q.ratio);
 renderer.setSize(innerWidth, innerHeight);
 installFinish();
+if (MOBILE) lightShadows();
 renderer.toneMapping = THREE.CustomToneMapping; // ACES film curve plus our colour finish (post.js)
 renderer.toneMappingExposure = 0.55;
 renderer.shadowMap.enabled = true;
@@ -105,6 +111,7 @@ sky.material.fragmentShader = sky.material.fragmentShader
     }
     skyCol = mix( skyCol, uGreyCol, uGrey * mix( 1.0, 0.8, smoothstep( 0.0, 0.7, nd.y ) ) );
     gl_FragColor = vec4( skyCol, 1.0 );`);
+if (LITE) lightSky(sky);
 scene.add(sky);
 
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
@@ -166,6 +173,7 @@ function updateSun(rebuildEnv = true) {
   sun.intensity = (winter ? 2.7 : 3.5) * day * W.sun;
   sun.color.setRGB(1, 1 - warm * 0.35, 1 - warm * 0.6);
   hemi.intensity = (0.45 + 0.42 * day) * W.ambient;
+  if (LITE) hemi.intensity += (0.8 + day * (1.1 + 4.2 * Math.max(0, sunDir.y) ** 2)) * (1 - 0.45 * W.grey); // stands in for the light of the sky picture; measured to match it
   hemi.color.set(0x7f9bd6).lerp(DAY_SKY, day);
   hemi.groundColor.set(winter ? 0x9aa3ad : 0x5b5a48); // snow bounces cool light back up
   renderer.toneMappingExposure = 0.42 + (winter ? 0.2 : 0.14) * day;
@@ -265,6 +273,7 @@ async function goLive() {
 // Called before drawing, never after: a new size wipes the canvas, and the screen would blink black.
 let ratio = Q.ratio, slow = 0, fast = 0, pace = 0, paceFull = 0, locked = false, settle = 1.5, patience = 240;
 function adapt(dt) {
+  if (MOBILE) { ease(dt); return; }
   if (locked) return;
   if ((settle -= dt) > 0) return; // the first moments are always uneven, while shaders and the avatar load
   pace += (dt - pace) * 0.05;
@@ -272,6 +281,27 @@ function adapt(dt) {
   if (slow > 40 && ratio > 0.75) { if (ratio === Q.ratio) paceFull = pace; ratio = Math.max(0.75, ratio - 0.35); applyRatio(); slow = 0; patience *= 3; } // few, large steps, and slower to try again each time
   else if (slow > 80 && pace > paceFull * 0.88) { ratio = Q.ratio; locked = true; applyRatio(); }
   if (fast > patience && ratio < Q.ratio) { ratio = Math.min(Q.ratio, ratio + 0.35); applyRatio(); fast = 0; }
+}
+// Phones: step down for good (a phone only gets slower as it warms up), first in sharpness, then to an even 30 pictures a second,
+// which looks calmer than a rate that keeps jumping between 25 and 50.
+const RATIOS = LITE ? [0.8, 0.65] : [1, 0.8];
+let hitch = 0, gap = LITE ? 14 : 9; // ms that must pass between two pictures; 9 keeps 120 Hz screens at 60, 14 also makes an even 45 of 90 Hz
+function ease(dt) {
+  if ((settle -= dt) > 0) return;
+  hitch = dt > 0.09 ? hitch + 1 : 0;
+  if (hitch && hitch < 4) return;                 // a single hitch, such as something loading, says nothing
+  pace += (dt - pace) * 0.04;
+  if ((slow = pace > (LITE ? 1 / 38 : 1 / 44) ? slow + dt : 0) < 1.2) return;
+  const next = ratio < 0.9 && pace < 1 / 29 ? 0 : RATIOS.find(r => r < ratio); // an even 30 is within reach: no need for a softer picture
+  slow = 0; settle = 1; pace = 1 / 60;
+  if (next) { ratio = next; applyRatio(); }
+  else if (gap < 30) { gap = 30; settle = Infinity; }
+}
+let lastTick = 0;
+/** The screen asks for a picture; phones skip some of these. */
+function tick(now) {
+  if (MOBILE) { if (now - lastTick < gap) return; lastTick = now; }
+  loop();
 }
 function applyRatio() {
   const full = ratio === Q.ratio; // a slower computer also gets half the grass blades and lighter edge smoothing, which hardly show
@@ -284,6 +314,7 @@ function applyRatio() {
 
 /** Gets an object's shaders ready in the background, so that nothing stands still when it is first drawn. */
 async function warm(object) {
+  if (LITE) simplify(object);
   const before = renderer.getRenderTarget();
   renderer.setRenderTarget(composer?.renderTarget1 ?? null); // shaders differ with where they draw to
   const ready = renderer.compileAsync(object, camera, scene);
@@ -317,6 +348,7 @@ async function boot() {
   planParks(data);
   buildWorld(data, scene, renderer);
   buildLandmarks(data, scene);
+  if (MOBILE) { crowd.reach = 0.28; batchStatic(scene); lightenFine(scene, g => lodGroups.push(g)); }
   buildLife(data, scene, Q.life);
   buildPlayers(scene, Q.life);
   performance.mark('world');
@@ -351,7 +383,7 @@ async function boot() {
   loop(); // the first picture sends everything to the graphics card, still behind the loading screen
   progress(100, 'Ready');
   setTimeout(() => $('loader').classList.add('done'), 250);
-  renderer.setAnimationLoop(loop);
+  renderer.setAnimationLoop(tick);
   maybeOpening();
   openLinked();
   if (new URLSearchParams(location.search).has('debug')) window.campus3d = { THREE, renderer, scene, camera, loop, draw, finish, composer, get ratio() { return ratio; } }; // ?debug: inspect from the console
@@ -360,6 +392,8 @@ async function boot() {
 const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
 const clock = new THREE.Clock();
 const focus = new THREE.Vector3(), lightX = new THREE.Vector3(), lightY = new THREE.Vector3();
+let shadowAge = 1;
+const litFrom = new THREE.Vector3();
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.1);
   adapt(dt);
@@ -377,10 +411,11 @@ function loop() {
   lightX.set(sunDir.z, 0, -sunDir.x).normalize(); lightY.crossVectors(sunDir, lightX).normalize();
   const u = Math.round(focus.dot(lightX) / snap) * snap, v = Math.round(focus.dot(lightY) / snap) * snap, d = Math.round(focus.dot(sunDir) / 20) * 20;
   focus.set(0, 0, 0).addScaledVector(lightX, u).addScaledVector(lightY, v).addScaledVector(sunDir, d);
-  if (!focus.equals(sun.target.position)) dirtyShadows();
-  sun.target.position.copy(focus);
-  sun.position.copy(focus).addScaledVector(sunDir, 1500);
-  if ((lodT += dt) > 0.25) { lodT = 0; if (updateLOD(camera.position)) dirtyShadows(); }
+  shadowAge += dt;
+  const move = (!focus.equals(sun.target.position) || !litFrom.equals(sunDir)) && (!MOBILE || shadowAge > (LITE ? 0.8 : 0.35)); // phones: not on every step of a quick pan
+  if (move) { dirtyShadows(); shadowAge = 0; }
+  if (move) { litFrom.copy(sunDir); sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 1500); }
+  if ((lodT += dt) > 0.25) { lodT = 0; if (updateLOD(camera.position) && !MOBILE) dirtyShadows(); }
   updateForest(dt, camera);
   updateGrass(camera, heightAt(camera.position.x, camera.position.z));
   updateWater(dt, camera.position.y);

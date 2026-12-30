@@ -409,7 +409,7 @@ export function buildForest(list, scene, { wrap, low = false, smooth = true }) {
         m.onBeforeShadow = () => { m.count = n; }; m.onAfterShadow = () => { m.count = 0; };
         scene.add(m); return m;
       };
-      sets.push({ key: kind + v, kind, levels, shadeWood: shade(levels[1].wood.geometry, plain), shadeLeaf: shade(levels[1].leaf.geometry, cut), shadeTwig: twig && shade(levels[1].twig.geometry, cutTwig) });
+      sets.push({ key: kind + v, kind, levels, shadeWood: shade(levels[low ? 2 : 1].wood.geometry, plain), shadeLeaf: shade(levels[low ? 2 : 1].leaf.geometry, cut), shadeTwig: twig && shade(levels[low ? 2 : 1].twig.geometry, cutTwig) });
     }
   }
   low && (lodScale = 0.55);

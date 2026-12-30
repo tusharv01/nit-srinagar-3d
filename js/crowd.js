@@ -25,9 +25,11 @@ export class Pack {
   }
 }
 
+export const crowd = { reach: 1 }; // phones draw people only this share of the usual distance away
 const F = new THREE.Frustum(), PV = new THREE.Matrix4(), B = new THREE.Sphere();
 /** Returns a test for "can the camera see somebody at (x, y, z)?", up to `far` metres away. */
 export function sight(camera, far) {
+  far *= crowd.reach;
   camera.updateMatrixWorld();
   F.setFromProjectionMatrix(PV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   const c = camera.position;

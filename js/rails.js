@@ -74,6 +74,6 @@ export function buildRails(data, scene, blocks, { fenceMat, postMat }) {
   g.setIndex(id); g.computeVertexNormals();
   scene.add(new THREE.Mesh(g, fenceMat));
   const s = new THREE.Mesh(mergeGeometries(steel), postMat);
-  s.castShadow = true;
+  s.castShadow = true; s.userData.fine = 320;
   scene.add(s);
 }

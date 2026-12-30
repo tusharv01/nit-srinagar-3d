@@ -145,9 +145,9 @@ export function buildParks(data, scene, seats, night) {
   const black = addSnow(new THREE.MeshStandardMaterial({ color: 0x15191c, roughness: 0.45, metalness: 0.5, side: THREE.DoubleSide }), 0.75, 0.97);
   if (dark.length) add(new THREE.Mesh(mergeGeometries(dark), black));
   const iron = new THREE.InstancedMesh(panelGeometry(), black, panels.length);
-  panels.forEach((m, i) => iron.setMatrixAt(i, m)); iron.computeBoundingSphere(); add(iron);
+  panels.forEach((m, i) => iron.setMatrixAt(i, m)); iron.computeBoundingSphere(); add(iron).userData.fine = 230;
   add(new THREE.Mesh(mergeGeometries(stone.map(g => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; })), addSnow(new THREE.MeshStandardMaterial({ color: 0xe4dfd3, roughness: 0.85 }), 0.6, 0.9)));
   const bush = new THREE.InstancedMesh(shrubGeometry(), addSnow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 0.35, 0.95), shrubs.length), q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color();
   shrubs.forEach(({ x, z, y, r }, i) => { const k = 0.85 + r * 0.4; bush.setMatrixAt(i, M.compose(P.set(x, y - 0.03, z), q.setFromAxisAngle(Y, r * 40), S.set(k, k * (0.9 + (r * 7 % 1) * 0.25), k))); bush.setColorAt(i, C.setHSL(0.27 + (r * 5 % 1) * 0.05, 0.62, 0.13 + (r * 11 % 1) * 0.05)); });
-  bush.computeBoundingSphere(); add(bush);
+  bush.computeBoundingSphere(); add(bush).userData.fine = 120;
 }

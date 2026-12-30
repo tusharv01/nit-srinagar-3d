@@ -357,6 +357,7 @@ function buildBoundary(data, scene) {
     if (!list.length) continue;
     const m = new THREE.Mesh(mergeGeometries(list), mat);
     m.castShadow = m.receiveShadow = true;
+    if (mat === coping) m.userData.fine = 0;
     scene.add(m);
   }
 

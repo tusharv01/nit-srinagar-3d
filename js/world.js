@@ -288,6 +288,7 @@ export function setBuildingHighlight(b, on) {
     // clone on first highlight so shared materials (and season changes) aren't affected
     if (on && !m.userData.shared) {
       m.userData.shared = m.material;
+      if (!m.layers.isEnabled(0)) { m.layers.enable(0); m.renderOrder = 1; m.userData.joined = true; } // joined with its neighbours (batch.js): draw it over them
       // Material.clone() drops onBeforeCompile, so carry the snow shader hook across
       const dup = x => Object.assign(x.clone(), { onBeforeCompile: x.onBeforeCompile, customProgramCacheKey: x.customProgramCacheKey });
       m.material = Array.isArray(m.material) ? m.material.map(dup) : dup(m.material);
@@ -299,6 +300,7 @@ export function setBuildingHighlight(b, on) {
     } else if (!on && m.userData.shared) {
       m.material = m.userData.shared;
       m.userData.shared = null;
+      if (m.userData.joined) { m.layers.disable(0); m.renderOrder = 0; m.userData.joined = false; }
     }
   }
 }
@@ -427,7 +429,7 @@ function tiledInstances(items, geo, mat, place, { tile = 160, far = 700, shadow 
 export function updateLOD(cam) {
   let changed = false; // tells the caller that shadows need a redraw
   for (const g of lodGroups) {
-    const v = !g.mesh.userData.off && Math.hypot(cam.x - g.cx, cam.z - g.cz) < g.far + cam.y * 0.6;
+    const v = !g.mesh.userData.off && Math.hypot(cam.x - g.cx, cam.z - g.cz) < (quality.low ? g.far * 0.5 : g.far) + cam.y * (quality.low ? 0.25 : 0.6);
     if (v !== g.mesh.visible) { g.mesh.visible = v; changed = true; }
   }
   return changed;
